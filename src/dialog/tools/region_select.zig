@@ -208,7 +208,8 @@ pub const Overlay = struct {
         }
 
         try self.window.open(virtual_screen, .{ .context = self, .handle = handleWindowEvent });
-        self.ensureBitmap(virtual_screen.width(), virtual_screen.height());
+        errdefer self.window.hide();
+        _ = try OverlayBitmap.ensureSize(&self.bitmap, virtual_screen.width(), virtual_screen.height());
         self.session.last_redraw = .now();
         self.redraw();
         self.window.reveal();
@@ -239,13 +240,6 @@ pub const Overlay = struct {
             pen.draw(font, line, left + HINT_PADDING + HINT_LINE_PADDING_X, line_top + HINT_LINE_PADDING_Y, self.session.label_color);
             line_top += size.height + HINT_LINE_GAP;
         }
-    }
-
-    fn ensureBitmap(self: *Overlay, width: i32, height: i32) void {
-        _ = OverlayBitmap.ensureSize(&self.bitmap, width, height) catch |err| {
-            slog.err("Failed to allocate region-select overlay bitmap: {}", .{err});
-            return;
-        };
     }
 
     fn normalizedSelection(self: *const Overlay) Rect {
@@ -425,15 +419,12 @@ pub const Overlay = struct {
                         return true;
                     }
                     if (self.session.edit_handle == .none) return true;
-                    self.session.edit_handle = .none;
-                    self.window.releasePointer();
+                    self.endDrag();
                     self.redraw();
                     return true;
                 }
                 if (!self.session.is_dragging) return true;
-                // Cleared first so the capture_lost from releasing the capture doesn't read as a cancel.
-                self.session.is_dragging = false;
-                self.window.releasePointer();
+                self.endDrag();
                 const selection = self.normalizedSelection();
                 if (!isBigEnough(selection)) {
                     self.finish(false);
@@ -444,7 +435,7 @@ pub const Overlay = struct {
                 return true;
             },
             .right_press => {
-                if (self.session.is_dragging or self.session.edit_handle != .none) self.window.releasePointer();
+                self.endDrag();
                 self.finish(true);
                 return true;
             },
@@ -456,10 +447,10 @@ pub const Overlay = struct {
                     return true;
                 }
                 if (key == vk.VK_ESCAPE) {
-                    if (self.session.is_dragging or self.session.edit_handle != .none) self.window.releasePointer();
+                    self.endDrag();
                     self.finish(true);
                 } else if (key == vk.VK_RETURN and self.session.is_edit_mode) {
-                    if (self.session.edit_handle != .none) self.window.releasePointer();
+                    self.endDrag();
                     self.finish(false);
                 }
                 return true;
@@ -772,6 +763,14 @@ pub const Overlay = struct {
         if (now.elapsedSince(self.session.last_redraw) < REDRAW_THROTTLE_MS) return;
         self.session.last_redraw = now;
         self.redraw();
+    }
+
+    /// Clears the drag before releasing the pointer, so the capture_lost sent by the release doesn't read as a cancel.
+    fn endDrag(self: *Overlay) void {
+        if (!self.session.is_dragging and self.session.edit_handle == .none) return;
+        self.session.is_dragging = false;
+        self.session.edit_handle = .none;
+        self.window.releasePointer();
     }
 
     fn finish(self: *Overlay, is_cancelled: bool) void {
