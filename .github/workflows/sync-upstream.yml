@@ -23,6 +23,7 @@ jobs:
     outputs:
       tag: ${{ steps.find.outputs.tag }}
       commit: ${{ steps.find.outputs.commit }}
+      unreleased: ${{ steps.unreleased.outputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -32,6 +33,18 @@ jobs:
       - name: Find what's new
         id: find
         run: tools/fork/sync_upstream.sh find | tee -a "$GITHUB_OUTPUT"
+
+      # A release can fail after its merge is in, such as when no Mac was free or signing was down.
+      - name: Find a merged version that didn't get released
+        id: unreleased
+        if: steps.find.outputs.commit == ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          read -r merge tag < <(git log -1 --grep='^Merge upstream v' --format='%H %s' | sed 's/Merge upstream //') || exit 0
+          [ "$(git rev-parse -q --verify "refs/tags/$tag^{commit}")" = "$merge" ] || exit 0
+          released=$(gh release list --limit 100 --json tagName --jq '.[].tagName')
+          grep -Fqx "$tag" <<< "$released" || echo "tag=$tag" | tee -a "$GITHUB_OUTPUT"
 
       # GitHub turns a schedule off after 60 days without a commit.
       - name: Keep the schedule on
@@ -96,10 +109,11 @@ jobs:
 
   release:
     needs: [find, merge]
-    if: needs.find.outputs.tag != ''
+    # A skipped merge would otherwise skip this too.
+    if: ${{ !cancelled() && (needs.merge.result == 'success' && needs.find.outputs.tag != '' || needs.find.outputs.unreleased != '') }}
     permissions:
       contents: write
     uses: ./.github/workflows/macos-release.yml
     with:
-      tag: ${{ needs.find.outputs.tag }}
+      tag: ${{ needs.find.outputs.unreleased || needs.find.outputs.tag }}
     secrets: inherit
