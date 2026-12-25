@@ -29,6 +29,8 @@ pub const HistoryPanel = struct {
     visibility: panel_look.Visibility = .{},
     /// Null until start.
     links: ?Links = null,
+    /// What Panels last asked of the window, kept for the next one made.
+    is_click_through: bool = false,
 
     /// Creates the window if the context's profile shows it; in place, as the window is linked to where it's stored.
     pub fn start(self: *HistoryPanel, context: panel_host.Context, links: Links) void {
@@ -42,8 +44,7 @@ pub const HistoryPanel = struct {
 
     /// Accounts for the panel's auto-hide settings and the tray-toggle override.
     pub fn isVisible(self: *const HistoryPanel, config: *const config_mod.Config, any_character_logged_in: bool) bool {
-        // The menu's Hide turns show off before the window is torn down.
-        return self.window != null and config.history_panel.show and self.visibility.allowsFor(&config.history_panel, any_character_logged_in, clock.Ticks.now().ms);
+        return self.window != null and self.visibility.allowsFor(&config.history_panel, any_character_logged_in, clock.Ticks.now().ms);
     }
 
     /// Keyed on isVisible(), not the window: a visible panel turns off, and a hidden one is forced on even with no character logged in.
@@ -82,14 +83,26 @@ pub const HistoryPanel = struct {
         }
     }
 
+    pub fn followClickThrough(self: *HistoryPanel, is_click_through: bool) void {
+        if (self.is_click_through == is_click_through) return;
+        self.is_click_through = is_click_through;
+        if (self.window) |*window| window.setClickThrough(is_click_through);
+    }
+
     /// For panel_lifecycle.
     pub fn createWindow(self: *HistoryPanel, context: panel_host.Context) void {
         Window.create(&self.window, context, self.links);
+        if (self.window) |*window| window.setClickThrough(self.is_click_through);
     }
 
     /// For panel_lifecycle.
     pub fn destroyWindow(self: *HistoryPanel) void {
         Window.destroy(&self.window);
+    }
+
+    /// For panel_lifecycle.
+    pub fn hideWindow(self: *HistoryPanel) void {
+        if (self.window) |*window| window.hide();
     }
 };
 

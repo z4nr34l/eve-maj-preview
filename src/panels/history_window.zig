@@ -120,6 +120,16 @@ pub fn HistoryWindow(comptime Content: type) type {
             self.panel.hide();
         }
 
+        /// Turned on, it closes the menu and clears the hover, which the panel's own input can no longer do.
+        pub fn setClickThrough(self: *Self, is_click_through: bool) void {
+            self.panel.setClickThrough(is_click_through);
+            // A hidden panel's new rows haven't been seen, and its hover clears when the mouse next reaches it.
+            if (!is_click_through or !self.panel.isShown()) return;
+            self.menu.close();
+            _ = self.header_input.leave();
+            Content.onMouseLeave(self);
+        }
+
         pub fn headerLayout(self: *const Self) panel_header.Layout {
             return .init(@max(1, self.section().width), &Content.HEADER_ACTIONS);
         }
@@ -175,6 +185,8 @@ pub fn HistoryWindow(comptime Content: type) type {
 
         /// Now, for input that changed what the panel shows, rather than on the next tick.
         pub fn redraw(self: *Self) void {
+            // A frame would re-show a hidden panel, which can still be told the mouse left it.
+            if (!self.panel.isShown()) return;
             self.render() catch |err| {
                 slog.err("Failed to redraw {s} window: {}", .{ Content.NAME, err });
             };

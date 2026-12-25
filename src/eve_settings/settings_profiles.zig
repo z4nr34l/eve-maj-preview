@@ -55,7 +55,7 @@ pub fn scanProfiles(allocator: std.mem.Allocator, io: std.Io, environ_map: *cons
         found.profiles.deinit(allocator);
     }
     for (try local_app_data.find(scratch.allocator(), environ_map)) |folder| {
-        const eve_root = try std.Io.Dir.path.join(scratch.allocator(), &[_][]const u8{ folder, "CCP", "EVE" });
+        const eve_root = try std.Io.Dir.path.join(scratch.allocator(), &[_][]const u8{ folder.path, "CCP", "EVE" });
         try scanEveFolder(io, eve_root, &found);
     }
 

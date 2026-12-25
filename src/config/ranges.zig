@@ -11,9 +11,8 @@ pub const PERCENT = .{ 0, 100 };
 pub const WINDOW_SECONDS = .{ 1, 3600 };
 /// How far any text (labels, overlays, notifications) can be nudged from its anchor, in pixels.
 pub const TEXT_OFFSET = .{ -500, 500 };
-/// Where a saved position may lie: three 4K monitors either side of, and above or below, a 4K primary, at the two pixels a point that macOS positions count.
-pub const SCREEN_X = .{ -23040, 30720 };
-pub const SCREEN_Y = .{ -12960, 17280 };
+/// Every place a window can have, as Windows and X11 both keep its coordinates in 16 bits.
+pub const SCREEN_POSITION = .{ std.math.minInt(i16), std.math.maxInt(i16) };
 /// The largest a single window (thumbnail, panel) may be: one 4K monitor.
 pub const MAX_WINDOW_WIDTH = 3840;
 pub const MAX_WINDOW_HEIGHT = 2160;

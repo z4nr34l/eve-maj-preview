@@ -314,6 +314,10 @@ pub fn handleTimer(delivery: mailbox_mod.Delivery) bool {
     return true;
 }
 
+pub fn frameInset(_: geometry.Point) i32 {
+    return 0;
+}
+
 pub fn shownBounds(except: window_id.OwnWindow, buffer: []geometry.Rect) []geometry.Rect {
     var count: usize = 0;
     for (g_entries) |slot| {

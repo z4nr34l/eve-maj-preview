@@ -1,16 +1,18 @@
 //! Ultra Potato Mode: forces EVE's graphics settings files to their lowest quality, and keeps dated backups of them to restore.
 const std = @import("std");
+const clock = @import("../../platform/clock.zig");
 const read_only_file = @import("../../platform/read_only_file.zig");
 const atomic_file = @import("../../platform/atomic_file.zig");
-const dated_backup = @import("../../eve_settings/dated_backup.zig");
 const log = @import("../../log.zig");
 
-const Stamp = dated_backup.Stamp;
 const slog = log.Scoped("ultra_potato");
 
 /// The client's lowest-quality sentinel value.
 const LOWEST_QUALITY = "-300";
 const MAX_SETTINGS_FILE_SIZE = 4 * 1024 * 1024;
+const BACKUP_EXTENSION = ".bak";
+/// Date and time, as in 20261201-143005, between the settings file's name and BACKUP_EXTENSION.
+const STAMP_LENGTH = 15;
 
 /// Keys in EVE's core_public__.yaml `device:` section that Ultra Potato Mode forces to LOWEST_QUALITY.
 const TARGET_KEYS = [_][]const u8{
@@ -34,11 +36,26 @@ pub const ApplyResult = struct {
     error_message: ?[:0]const u8,
 };
 
+/// Local time, as a backup's file name carries it.
+pub const Stamp = struct {
+    year: u16,
+    month: u8,
+    day: u8,
+    hour: u8,
+    minute: u8,
+    second: u8,
+};
+
 pub const Backup = struct {
     /// From listBackups' allocator; the caller frees it.
     path: []const u8,
     /// Null for the undated `.bak` older versions kept from before their first apply.
     taken_at: ?Stamp,
+};
+
+const BackupName = union(enum) {
+    undated,
+    dated: Stamp,
 };
 
 const PatchOutcome = struct {
@@ -72,11 +89,31 @@ pub fn backUp(allocator: std.mem.Allocator, io: std.Io, path: []const u8) !bool 
         slog.err("Failed to compare '{s}' with its newest backup: {}", .{ path, err });
         return err;
     }) return false;
-    const now = Stamp.now() catch |err| {
-        slog.err("Failed to date the backup of '{s}': {}", .{ path, err });
+    const now = clock.localNow() orelse {
+        slog.err("Failed to read the local time to date the backup of '{s}'", .{path});
+        return error.LocalTimeFailed;
+    };
+    const stamp: Stamp = .{ .year = now.year, .month = now.month, .day = now.day, .hour = now.hour, .minute = now.minute, .second = now.second };
+    const backup_path = allocator.print("{s}.{d:0>4}{d:0>2}{d:0>2}-{d:0>2}{d:0>2}{d:0>2}" ++ BACKUP_EXTENSION, .{ path, stamp.year, stamp.month, stamp.day, stamp.hour, stamp.minute, stamp.second }) catch |err| {
+        slog.err("Failed to build the backup path for '{s}': {}", .{ path, err });
         return err;
     };
-    return dated_backup.make(allocator, io, path, now, .user);
+    defer allocator.free(backup_path);
+
+    const cwd = std.Io.Dir.cwd();
+    if (cwd.access(io, backup_path, .{})) |_| return false else |err| switch (err) {
+        error.FileNotFound => {},
+        else => {
+            slog.err("Failed to check for backup '{s}': {}", .{ backup_path, err });
+            return err;
+        },
+    }
+    // Not read-only like a locked source, so the backup can be deleted.
+    cwd.copyFile(path, cwd, backup_path, io, .{ .permissions = .default_file }) catch |err| {
+        slog.err("Failed to back up '{s}' to '{s}': {}", .{ path, backup_path, err });
+        return err;
+    };
+    return true;
 }
 
 /// Keeps a locked file locked; logs its own failures.
@@ -115,11 +152,14 @@ pub fn listBackups(allocator: std.mem.Allocator, io: std.Io, path: []const u8) !
     var it = dir.iterate();
     while (try it.next(io)) |entry| {
         if (entry.kind != .file) continue;
-        const name = dated_backup.parseName(entry.name) orelse continue;
-        if (!std.mem.eql(u8, name.file_name, file_name)) continue;
+        const name = parseBackupName(file_name, entry.name) orelse continue;
         const backup_path = try std.Io.Dir.path.join(allocator, &[_][]const u8{ dir_path, entry.name });
         errdefer allocator.free(backup_path);
-        try backups.append(allocator, .{ .path = backup_path, .taken_at = name.taken_at });
+        const taken_at: ?Stamp = switch (name) {
+            .undated => null,
+            .dated => |stamp| stamp,
+        };
+        try backups.append(allocator, .{ .path = backup_path, .taken_at = taken_at });
     }
 
     std.mem.sort(Backup, backups.items, {}, isNewer);
@@ -195,11 +235,32 @@ fn applyToOneFile(allocator: std.mem.Allocator, io: std.Io, path: []const u8) !A
     return .{ .path = path_copy, .succeeded = true, .changed = true, .error_message = null };
 }
 
+/// Null unless `entry_name` is a backup of `file_name`.
+fn parseBackupName(file_name: []const u8, entry_name: []const u8) ?BackupName {
+    if (!std.mem.startsWith(u8, entry_name, file_name) or !std.mem.endsWith(u8, entry_name, BACKUP_EXTENSION)) return null;
+    const middle = entry_name[file_name.len .. entry_name.len - BACKUP_EXTENSION.len];
+    if (middle.len == 0) return .undated;
+    if (middle.len != STAMP_LENGTH + 1 or middle[0] != '.' or middle[9] != '-') return null;
+    const stamp_text = middle[1..];
+    return .{ .dated = .{
+        .year = std.fmt.parseInt(u16, stamp_text[0..4], 10) catch return null,
+        .month = std.fmt.parseInt(u8, stamp_text[4..6], 10) catch return null,
+        .day = std.fmt.parseInt(u8, stamp_text[6..8], 10) catch return null,
+        .hour = std.fmt.parseInt(u8, stamp_text[9..11], 10) catch return null,
+        .minute = std.fmt.parseInt(u8, stamp_text[11..13], 10) catch return null,
+        .second = std.fmt.parseInt(u8, stamp_text[13..15], 10) catch return null,
+    } };
+}
+
 /// Undated backups sort last, as they're the oldest.
 fn isNewer(_: void, first: Backup, second: Backup) bool {
     const first_stamp = first.taken_at orelse return false;
     const second_stamp = second.taken_at orelse return true;
-    return first_stamp.order() > second_stamp.order();
+    return stampOrder(first_stamp) > stampOrder(second_stamp);
+}
+
+fn stampOrder(stamp: Stamp) u64 {
+    return ((((@as(u64, stamp.year) * 100 + stamp.month) * 100 + stamp.day) * 100 + stamp.hour) * 100 + stamp.minute) * 100 + stamp.second;
 }
 
 /// Line-oriented text patch rather than a full YAML parse/re-serialize, so untouched keys, comments, and formatting survive byte-for-byte.
@@ -259,6 +320,8 @@ fn patchLine(allocator: std.mem.Allocator, line: []const u8) !PatchedLine {
 
 const testing = std.testing;
 
+const SETTINGS_FILE_NAME = "core_public__.yaml";
+
 test "patchLine rewrites a target key's value and keeps its indent and CRLF" {
     const patched = try patchLine(testing.allocator, "  shadowQuality: [0, 2]\r");
     defer testing.allocator.free(patched.text);
@@ -282,6 +345,21 @@ test "patchYamlText keeps untouched lines byte for byte" {
     defer testing.allocator.free(outcome.text);
     try testing.expect(outcome.changed);
     try testing.expectEqualStrings("device:\n  textureQuality: [0, -300]\n  # comment\n", outcome.text);
+}
+
+test "parseBackupName reads a dated backup and accepts the undated one" {
+    const dated = parseBackupName(SETTINGS_FILE_NAME, "core_public__.yaml.20261201-143005.bak").?.dated;
+    try testing.expectEqual(2026, dated.year);
+    try testing.expectEqual(14, dated.hour);
+    try testing.expectEqual(5, dated.second);
+    try testing.expect(parseBackupName(SETTINGS_FILE_NAME, "core_public__.yaml.bak").? == .undated);
+}
+
+test "parseBackupName ignores other files and malformed stamps" {
+    try testing.expect(parseBackupName(SETTINGS_FILE_NAME, "core_public__.yaml") == null);
+    try testing.expect(parseBackupName(SETTINGS_FILE_NAME, "core_user__.yaml.bak") == null);
+    try testing.expect(parseBackupName(SETTINGS_FILE_NAME, "core_public__.yaml.2026120x-143005.bak") == null);
+    try testing.expect(parseBackupName(SETTINGS_FILE_NAME, "core_public__.yaml.a1b2.tmp.bak") == null);
 }
 
 test "isNewer puts later stamps first and the undated backup last" {

@@ -60,6 +60,8 @@ pub const MapPanel = struct {
     /// App's PANEL_HOST.
     host: panel_host.Host,
     window: ?MapPanelWindow = null,
+    /// What Panels last asked of the window, kept for the next one made.
+    is_click_through: bool = false,
     visibility: panel_look.Visibility = .{},
     /// Windows' move loop, which it runs for the title bar.
     panel_drag: impl.PanelDrag = .{},
@@ -120,23 +122,47 @@ pub const MapPanel = struct {
         self.redraw();
     }
 
-    /// Keyed on isVisible(), not the window: a visible map is dismissed, and a hidden one is forced on past its auto-hide.
+    /// Keyed on isVisible(), not the window: a visible map turns off, and a hidden one is forced on past its auto-hide.
     pub fn toggle(self: *MapPanel, context: panel_host.Context, any_character_logged_in: bool) void {
-        if (self.isVisible(&context.store.live, any_character_logged_in)) return self.dismiss();
-        panel_lifecycle.show(self, context);
-        self.redraw();
-    }
-
-    /// Hides the window until the tray or a hotkey shows it, or the app restarts.
-    fn dismiss(self: *MapPanel) void {
-        self.visibility.dismiss();
-        if (self.window) |*window| self.hideWindow(window);
+        const is_visible = self.isVisible(&context.store.live, any_character_logged_in);
+        panel_lifecycle.toggle(self, context, is_visible);
+        if (!is_visible) self.redraw();
     }
 
     /// Matches the window to map_panel.show, its position and regions, for a change made in the config dialog or by a new profile.
     pub fn sync(self: *MapPanel, context: panel_host.Context) void {
         panel_lifecycle.sync(self, context);
         if (self.window) |*window| window.followSettings();
+    }
+
+    /// Shows the map in a borderless overlay while it's click-through, as a normal window can't be relied on to let clicks through on X11.
+    pub fn followClickThrough(self: *MapPanel, context: panel_host.Context, is_click_through: bool) void {
+        if (self.is_click_through == is_click_through) return;
+        self.is_click_through = is_click_through;
+        const window = if (self.window) |*w| w else return;
+        const was_shown = window.panel.isShown();
+        const fills_screen = window.fillsScreen();
+        input.closePopup(window, self.inputContext(), .hand_back);
+        self.stopTimers(window);
+        if (self.title_drag != null) {
+            // Ended first, so the capture_lost from releasing the pointer finds no drag.
+            self.title_drag = null;
+            window.panel.releasePointer();
+        }
+        var replaced = window.replacePanel(context, WINDOW_CLASS_NAME, is_click_through) catch |err| {
+            slog.err("Failed to replace the Map Panel's window, so its Click Through setting doesn't apply: {}", .{err});
+            return;
+        };
+        // Last, so the map is never off the screen between the two.
+        defer replaced.deinit();
+        window.panel.attachOwner(self) catch |err| {
+            slog.err("Failed to link the Map Panel's new window to its panel: {}", .{err});
+            self.destroyWindow();
+            return;
+        };
+        if (!was_shown) return;
+        self.redraw();
+        if (fills_screen and !is_click_through) window.panel.toggleMaximized();
     }
 
     /// For panel_lifecycle.
@@ -174,7 +200,7 @@ pub const MapPanel = struct {
 
         const window = if (self.window) |*w| w else return;
         if (!self.isVisible(config, presence.any_character_logged_in)) {
-            self.hideWindow(window);
+            self.hideWindow();
             return;
         }
         if (config.map_panel.live_stats) self.feed.poll(allocator, .now());
@@ -224,7 +250,7 @@ pub const MapPanel = struct {
     pub fn createWindow(self: *MapPanel, context: panel_host.Context) void {
         // Linked to the panel rather than the window, as the window's input reaches the panel's feeds.
         const intel_history = if (self.intel) |intel| &intel.history else null;
-        panel_lifecycle.install(MapPanelWindow, &self.window, initWindow(context, intel_history, self.global), self, "Map Panel");
+        panel_lifecycle.install(MapPanelWindow, &self.window, initWindow(context, intel_history, self.global, self.is_click_through), self, "Map Panel");
     }
 
     /// For panel_lifecycle.
@@ -280,14 +306,19 @@ pub const MapPanel = struct {
         setRippling(window, window.hasRipple(scene, clock.Ticks.now().ms));
     }
 
-    /// Closes the popups and stops the timers, whose redraws would re-show the hidden panel.
-    fn hideWindow(self: *MapPanel, window: *MapPanelWindow) void {
+    /// For panel_lifecycle: closes the popups and stops the timers, whose redraws would re-show the hidden panel.
+    pub fn hideWindow(self: *MapPanel) void {
+        const window = if (self.window) |*w| w else return;
         if (!window.panel.isShown()) return;
         input.closePopup(window, self.inputContext(), .keyboard_gone);
+        self.stopTimers(window);
+        window.hide();
+    }
+
+    fn stopTimers(_: *const MapPanel, window: *MapPanelWindow) void {
         setPumping(window, false);
         setRippling(window, false);
         window.panel.stopTimer(FRAME_TIMER_ID);
-        window.hide();
     }
 
     /// Not while hidden, as a frame would re-show the panel: a message can follow hideWindow, such as the close button's mouse leave.
@@ -336,7 +367,7 @@ pub const MapPanel = struct {
                 }
                 self.redrawAfterInput();
             },
-            .close_requested => self.dismiss(),
+            .close_requested => panel_lifecycle.hide(self, window.store),
             .pointer_move, .pointer_leave, .left_press, .left_release, .right_press, .right_release, .capture_lost, .wheel, .key_press, .text_input, .focus_lost, .set_cursor, .caption_double_click => {
                 const response = input.handleEvent(window, self.inputContext(), event) orelse {
                     if (bar.needs_redraw) self.redrawAfterInput();
@@ -376,9 +407,9 @@ pub const MapPanel = struct {
     }
 };
 
-fn initWindow(context: panel_host.Context, intel_history: ?*const history.NotificationHistory, global: ?*const config_mod.Global) !MapPanelWindow {
+fn initWindow(context: panel_host.Context, intel_history: ?*const history.NotificationHistory, global: ?*const config_mod.Global, is_click_through: bool) !MapPanelWindow {
     try impl.Class.register(context.instance);
-    return .init(context, WINDOW_CLASS_NAME, intel_history, global);
+    return .init(context, WINDOW_CLASS_NAME, intel_history, global, is_click_through);
 }
 
 fn setPumping(window: *MapPanelWindow, is_wanted: bool) void {

@@ -1,6 +1,7 @@
 //! The Map Panel's window: its settings, the regions it shows, and drawing each frame.
 const std = @import("std");
 const clock = @import("../../platform/clock.zig");
+const overlay_bitmap = @import("../../platform/overlay_bitmap.zig");
 const panel_window = @import("../../platform/panel_window.zig");
 const text = @import("../../platform/text.zig");
 const window_id = @import("../../platform/window_id.zig");
@@ -39,7 +40,9 @@ const scout = @import("../../clients/scout.zig");
 const fixed_text = @import("../../util/fixed_text.zig");
 const pixel_buffer = @import("../../util/pixel_buffer.zig");
 
+const Point = geometry.Point;
 const Rect = geometry.Rect;
+const Size = geometry.Size;
 const Campaigns = campaigns_mod.Campaigns;
 const Destinations = destinations_mod.Destinations;
 const FixedText = fixed_text.FixedText;
@@ -47,6 +50,7 @@ const LabelSprites = label_sprites_mod.LabelSprites;
 const MapFonts = paint.MapFonts;
 const Writer = panel_chrome.Writer;
 const MapState = state_mod.MapState;
+const OverlayBitmap = overlay_bitmap.OverlayBitmap;
 const PanelWindow = panel_window.PanelWindow;
 const Regions = layout.Regions;
 const RegionIndex = universe.RegionIndex;
@@ -56,8 +60,6 @@ const TitleBar = title_bar_mod.TitleBar;
 
 /// Granularity of ages baked into the render signature, so they don't redraw every tick.
 const AGE_BUCKET_MS: u64 = 15_000;
-/// The Forge.
-const DEFAULT_REGION_ID = 10000002;
 /// When the screen's refresh rate can't be read.
 const FALLBACK_REFRESH_HZ: u64 = 60;
 
@@ -79,13 +81,29 @@ const ChromeShown = struct {
     legend_width: i32,
 };
 
+/// The borderless window a click-through map shows in, over where its normal window's client area was.
+const Overlay = struct {
+    size: Size,
+    /// The settings' size it last took, so an overlay that fills the screen keeps its size until they change.
+    settled_size: Size,
+    /// Where the maximized window it replaced goes back to once restored; null if that window wasn't maximized.
+    restored_top_left: ?Point = null,
+
+    fn atSettingsSize(map_settings: *const config_mod.MapPanel) Overlay {
+        const size = settingsSize(map_settings);
+        return .{ .size = size, .settled_size = size };
+    }
+};
+
 pub const MapPanelWindow = struct {
     panel: PanelWindow,
+    /// Null while `panel` is a normal window.
+    overlay: ?Overlay,
     /// For the names on the map, smaller than the panel's own fonts so more of them fit.
     label_font: text.CachedFont = panel_window.UNMADE_FONT,
     /// The systems' names in label_font, each drawn once and blended into every frame after.
     label_sprites: LabelSprites,
-    /// The Painter's mask, made the first frame with a storm, incursion, sov timer or route.
+    /// The Painter's mask, made the first frame that has a storm, incursion, sov timer or route, or no background.
     mask: ?pixel_buffer.Mask = null,
     /// For the regions' names beside each region on the map.
     title_font: text.CachedFont = panel_window.UNMADE_FONT,
@@ -126,12 +144,12 @@ pub const MapPanelWindow = struct {
     last_frame_us: u64 = 0,
 
     /// `class_name` must already be registered.
-    pub fn init(context: panel_host.Context, class_name: [*:0]const u8, intel_history: ?*const history.NotificationHistory, global: ?*const config_mod.Global) !MapPanelWindow {
+    pub fn init(context: panel_host.Context, class_name: [*:0]const u8, intel_history: ?*const history.NotificationHistory, global: ?*const config_mod.Global, is_click_through: bool) !MapPanelWindow {
         const map_settings = &context.store.live.map_panel;
-        var panel: PanelWindow = try .initNative(context.allocator, context.instance, class_name, "EVE Map", panel_lifecycle.windowRect(map_settings), map_settings.always_on_top);
-        panel.setMinimumSize(config_mod.MapPanel.MIN_WIDTH, config_mod.MapPanel.MIN_HEIGHT);
+        const panel = try initPanel(context, class_name, is_click_through);
         return .{
             .panel = panel,
+            .overlay = if (is_click_through) .atSettingsSize(map_settings) else null,
             .label_sprites = .init(context.allocator),
             .title_bar = .init(),
             .store = context.store,
@@ -162,9 +180,86 @@ pub const MapPanelWindow = struct {
         self.panel.hide();
     }
 
+    /// Swaps a normal window for a click-through overlay or back, without an owner yet; the caller deinits the returned old one once the new one shows.
+    pub fn replacePanel(self: *MapPanelWindow, context: panel_host.Context, class_name: [*:0]const u8, is_click_through: bool) !PanelWindow {
+        const map_settings = &self.config.map_panel;
+        const top_left = self.normalTopLeft();
+        // A position the settings don't remember is only known from the window it replaces.
+        const is_left_elsewhere = top_left.x != map_settings.x or top_left.y != map_settings.y;
+        var panel = try initPanel(context, class_name, is_click_through);
+        var overlay: ?Overlay = null;
+        if (is_click_through) {
+            overlay = .atSettingsSize(map_settings);
+            if (self.panel.isMaximized()) {
+                const screen_origin = self.panel.clientPoint(.{ .x = 0, .y = 0 });
+                overlay = .{ .size = self.panel.clientSize(), .settled_size = settingsSize(map_settings), .restored_top_left = top_left };
+                panel.leaveAt(.{ .x = -screen_origin.x, .y = -screen_origin.y });
+            } else if (is_left_elsewhere) {
+                panel.leaveAt(overlayPlace(top_left));
+            }
+        } else if (is_left_elsewhere) {
+            panel.leaveAt(top_left);
+        }
+
+        const replaced = self.panel;
+        self.panel = panel;
+        self.overlay = overlay;
+        // The new window has none of the old one's title or pointer.
+        self.title = .{};
+        self.title_bar.forgetPointer();
+        self.is_tracking_mouse = false;
+        self.state.hover = .none;
+        self.state.pan = null;
+        return replaced;
+    }
+
+    /// Where a normal window's corner goes: the settings' place once that changes, else where the user left it.
+    fn normalTopLeft(self: *const MapPanelWindow) Point {
+        if (!self.panel.isSettledAt(self.settingsPlace())) return .{ .x = self.config.map_panel.x, .y = self.config.map_panel.y };
+        const home = self.panel.home;
+        const overlay = self.overlay orelse return home;
+        return overlay.restored_top_left orelse .{ .x = home.x - panel_window.frameInset(home), .y = home.y };
+    }
+
+    /// Where the settings put `panel`.
+    fn settingsPlace(self: *const MapPanelWindow) Point {
+        const top_left: Point = .{ .x = self.config.map_panel.x, .y = self.config.map_panel.y };
+        return if (self.overlay == null) top_left else overlayPlace(top_left);
+    }
+
+    /// Maximized, or an overlay in place of a maximized window.
+    pub fn fillsScreen(self: *const MapPanelWindow) bool {
+        const overlay = self.overlay orelse return self.panel.isMaximized();
+        return overlay.restored_top_left != null;
+    }
+
+    /// Only what's on the map is drawn, over whatever is beneath the window.
+    fn isMapOnly(self: *const MapPanelWindow) bool {
+        return self.overlay != null and self.config.map_panel.map_only;
+    }
+
+    /// The area the map draws.
+    fn drawnSize(self: *const MapPanelWindow) Size {
+        const overlay = self.overlay orelse return self.panel.clientSize();
+        return overlay.size;
+    }
+
+    /// Takes the settings' size once it changes.
+    fn followSize(self: *MapPanelWindow) void {
+        const size = settingsSize(&self.config.map_panel);
+        const overlay = if (self.overlay) |*shown| shown else return self.panel.followSize(size.width, size.height);
+        if (overlay.settled_size.width == size.width and overlay.settled_size.height == size.height) return;
+        overlay.* = .atSettingsSize(&self.config.map_panel);
+    }
+
     pub fn followSettings(self: *MapPanelWindow) void {
         const map_settings = &self.config.map_panel;
-        self.panel.followPosition(map_settings.x, map_settings.y);
+        const place = self.settingsPlace();
+        if (self.overlay) |*overlay| {
+            // A new place ends an overlay's filling the screen.
+            if (!self.panel.isSettledAt(place)) overlay.* = .atSettingsSize(map_settings);
+        }
+        self.panel.followPosition(place.x, place.y);
         const saved = savedRegionIds(map_settings);
         if (std.mem.eql(u32, &saved, &self.settled_region_ids)) return;
         self.settled_region_ids = saved;
@@ -276,6 +371,8 @@ pub const MapPanelWindow = struct {
 
     /// Whether the size changed, and so the panel needs a redraw.
     pub fn onSize(self: *MapPanelWindow, width: i32, height: i32) bool {
+        // Only a render resizes an overlay, and it mustn't start another.
+        if (self.overlay != null) return false;
         return self.panel.setClientSize(.{ .width = width, .height = height });
     }
 
@@ -455,7 +552,7 @@ pub const MapPanelWindow = struct {
     }
 
     pub fn currentAreas(self: *const MapPanelWindow) look.Areas {
-        const client_size = self.panel.clientSize();
+        const client_size = self.drawnSize();
         const bounds: Rect = .{ .left = 0, .top = title_bar_mod.HEIGHT, .right = client_size.width, .bottom = client_size.height };
         return .init(bounds, palette.CONTROL_HEIGHT, self.hasSideCard() or self.showsWormholeCard() or self.showsTimerCard() or self.showsPinnedCard() or self.state.route_count > 0);
     }
@@ -834,7 +931,7 @@ pub const MapPanelWindow = struct {
     /// Called every tick, and on hover; redraws only when the render signature changed.
     pub fn render(self: *MapPanelWindow, scene: Scene) !void {
         const map_settings = &self.config.map_panel;
-        self.panel.followSize(map_settings.width, map_settings.height);
+        self.followSize();
         self.panel.followTopmost(map_settings.always_on_top);
         self.panel.followAboveOverlays(map_settings.above_overlays);
         const intel_settings = &self.config.intel_panel;
@@ -860,10 +957,11 @@ pub const MapPanelWindow = struct {
         if (self.panel.isUnchanged(signature)) return;
 
         self.last_frame_us = clock.microsecondsNow();
-        const client_size = self.panel.clientSize();
+        const client_size = self.drawnSize();
         const panel_width: i32 = @max(1, client_size.width);
         const panel_height: i32 = @max(1, client_size.height);
-        const bitmap = try self.panel.beginFrameFilled(panel_width, panel_height, look.BACKGROUND);
+        const is_map_only = self.isMapOnly();
+        const bitmap = if (is_map_only) try self.panel.beginFrame(panel_width, panel_height) else try self.panel.beginFrameFilled(panel_width, panel_height, look.BACKGROUND);
         var writer: Writer = .init(bitmap);
         const areas = self.currentAreas();
 
@@ -878,6 +976,7 @@ pub const MapPanelWindow = struct {
             .config = self.config,
             .areas = areas,
             .has_eve_stars = self.hasEveStars(),
+            .is_map_only = is_map_only,
             .menu = if (self.state.menu) |*menu| .{ .menu = menu, .context = self.menuContext(scene.destinations, menu.system) } else null,
             .label_sprites = &self.label_sprites,
             .mask = &self.mask,
@@ -896,19 +995,23 @@ pub const MapPanelWindow = struct {
         self.state.wormhole_card = if (fonts) |loaded| self.placeWormholeCard(&writer, areas, loaded, scene) else null;
         self.state.timer_card = if (fonts) |loaded| self.placeTimerCard(areas, loaded) else null;
         var covered_buffer: [layout.MAX_COVERED]Rect = undefined;
-        const covered = self.coveredBoxes(&painter, &writer, scene, fonts, &covered_buffer);
+        const covered = if (is_map_only) &.{} else self.coveredBoxes(&painter, &writer, scene, fonts, &covered_buffer);
         if (self.revealPing(areas, covered, now_ms)) {
             self.ensureLayout(areas);
             self.ensurePortals(scene);
         }
         self.ensureLabels(&writer, areas, fonts, covered, scene.shownCampaigns(self.config));
         painter.draw(self.panel.panelAllocator(), bitmap, &writer, scene, fonts, intel_entries, now_ms, .{ .popup = &self.state.popup, .search_stops = &self.state.search_stops });
-        // Last, over any name the map lets overhang its top.
-        self.title_bar.draw(bitmap, &writer, &self.panel, self.title.slice());
-        // Rounded like the other panels where the OS draws no frame; maximized, it stays square.
-        if (!panel_window.HAS_NATIVE_FRAME and !self.panel.isMaximized()) pixel_buffer.drawRoundedFrame(bitmap.canvas(), list_look.CORNER_RADIUS, list_look.BORDER);
+        if (!is_map_only) self.drawFrame(bitmap, &writer);
 
         self.panel.present(map_settings.opacity, signature);
+    }
+
+    /// The title bar and the window's edge; last, over any name the map lets overhang its top.
+    fn drawFrame(self: *const MapPanelWindow, bitmap: *const OverlayBitmap, writer: *Writer) void {
+        self.title_bar.draw(bitmap, writer, &self.panel, self.title.slice());
+        // Rounded like the other panels where the OS draws no frame; filling the screen, it stays square.
+        if ((!panel_window.HAS_NATIVE_FRAME or self.overlay != null) and !self.fillsScreen()) pixel_buffer.drawRoundedFrame(bitmap.canvas(), list_look.CORNER_RADIUS, list_look.BORDER);
     }
 
     /// Pans a new ping out from under the cards, restarting its ripple there; whether the view moved.
@@ -940,6 +1043,30 @@ pub const MapPanelWindow = struct {
         self.panel.setTitle(title_buffer[0..new_title.length :0]);
     }
 };
+
+/// At the settings' place and size.
+fn initPanel(context: panel_host.Context, class_name: [*:0]const u8, is_click_through: bool) !PanelWindow {
+    const map_settings = &context.store.live.map_panel;
+    const rect = panel_lifecycle.windowRect(map_settings);
+    if (!is_click_through) {
+        var panel: PanelWindow = try .initNative(context.allocator, context.instance, class_name, "EVE Map", rect, map_settings.always_on_top);
+        panel.setMinimumSize(config_mod.MapPanel.MIN_WIDTH, config_mod.MapPanel.MIN_HEIGHT);
+        return panel;
+    }
+    const place = overlayPlace(rect.topLeft());
+    const panel: PanelWindow = try .init(context.allocator, context.instance, class_name, "EVE Map", .fromSized(.{ .left = place.x, .top = place.y, .width = rect.width(), .height = rect.height() }), map_settings.always_on_top);
+    panel.setClickThrough(true);
+    return panel;
+}
+
+/// Over the client area of a normal window at `top_left`, which is what the settings hold.
+fn overlayPlace(top_left: Point) Point {
+    return .{ .x = top_left.x + panel_window.frameInset(top_left), .y = top_left.y };
+}
+
+fn settingsSize(map_settings: *const config_mod.MapPanel) Size {
+    return .{ .width = map_settings.width, .height = map_settings.height };
+}
 
 /// By whole pixels, so a ripple redraws only when it can show.
 fn hashRipple(hasher: *std.hash.Wyhash, ripple: look.Ripple, scale: f32) void {
@@ -983,7 +1110,7 @@ fn layOutTabs(comptime Tab: type, comptime name_of: fn (Tab) []const u8, writer:
 }
 
 fn regionFromSettings(region_id: u32) RegionIndex {
-    return universe.findRegionById(region_id) orelse universe.findRegionById(DEFAULT_REGION_ID) orelse .fromInt(0);
+    return universe.findRegionById(region_id) orelse universe.findRegionById(config_mod.MapPanel.DEFAULT_REGION_ID) orelse .fromInt(0);
 }
 
 /// A saved region the map no longer has is left out, and a lost first one becomes The Forge.

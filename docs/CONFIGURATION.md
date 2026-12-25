@@ -439,6 +439,7 @@ The Alert History panel: recent alerts from all characters. Also toggled from th
 | `hideWhenNoEveFocus` | bool | `false` | | Hide while no EVE client has focus; this app's own windows count as focus. The tray toggle or hotkey shows it until EVE next has focus. |
 | `hideDebounceMs` | int | `500` | 0–5000 | Delay before hiding. |
 | `opacity` | int | `255` | opacity | |
+| `clickThrough` | bool | `false` | | The mouse goes to whatever is beneath the panel, so its buttons and dragging stop working. `hotkeys.hotkeyTogglePanelClickThrough` or the tray pauses it. |
 | `fontName` | string | `"Geist"` | | |
 | `fontSize` | int | `12` | font size | |
 | `fontWeight` | enum | `Regular` | weight | |
@@ -455,7 +456,7 @@ The Map: a schematic of one region, or up to four side by side (Ctrl+click a reg
 
 | Key | Type | Default | Range | Notes |
 |---|---|---|---|---|
-| `show` | bool | `false` | | Closing the map's window, or hiding it from the tray or a hotkey, hides it until shown again or the app restarts, leaving this on. |
+| `show` | bool | `false` | | Closing the map's window, or hiding it from the tray or a hotkey, turns this off. |
 | `x`, `y` | int | `330`, `60` | screen | A place off every monitor is handled as [listView](#listview)'s is. |
 | `width` | int | `760` | 520–3840 | Inside the window's frame. Saved when the window is resized. |
 | `height` | int | `600` | 374–2160 | Inside the window's frame, title bar included. Saved when the window is resized. |
@@ -467,6 +468,8 @@ The Map: a schematic of one region, or up to four side by side (Ctrl+click a reg
 | `hideWhenNoEveFocus` | bool | `false` | | As `historyPanel.hideWhenNoEveFocus`. |
 | `hideDebounceMs` | int | `500` | 0–5000 | Delay before hiding. |
 | `opacity` | int | `255` | opacity | |
+| `clickThrough` | bool | `false` | | As `historyPanel.clickThrough`. Meanwhile the map is a borderless window with no taskbar button. |
+| `mapOnly` | bool | `false` | | While `clickThrough` is on and not paused, draws only what's on the map (systems, gates, names, intel, characters and whatever the show settings add), without the background, buttons, legends and lists. |
 | `fontName` | string | `"Geist"` | | Names on the map only. Its cards, buttons and tooltips use the configuration window's font, Geist, and its colours. |
 | `fontSize` | int | `12` | font size | Names on the map only. |
 | `fontWeight` | enum | `Bold` | weight | Names on the map only. |
@@ -513,6 +516,7 @@ The Intel Panel lists every report that names a system in a channel an intel rul
 | `hideWhenNoEveFocus` | bool | `false` | | *Detached.* As `historyPanel.hideWhenNoEveFocus`. |
 | `hideDebounceMs` | int | `500` | 0–5000 | *Detached.* Delay before hiding. |
 | `opacity` | int | `255` | opacity | *Detached.* Inside the map it takes the map's. |
+| `clickThrough` | bool | `false` | | *Detached.* As `historyPanel.clickThrough`. Inside the map it takes the map's. |
 | `fontName` | string | `"Geist"` | | *Detached.* |
 | `fontSize` | int | `12` | font size | *Detached.* |
 | `fontWeight` | enum | `Regular` | weight | *Detached.* |
@@ -798,6 +802,7 @@ Four switches, then the global hotkeys; every `hotkey*` value is **keys**.
 | `hotkeyClearNotificationHistory` | keys | | Clear the alert history. |
 | `hotkeyToggleMapPanel` | keys | | Show/hide the map panel. |
 | `hotkeyToggleIntelPanel` | keys | | Show/hide the intel panel. |
+| `hotkeyTogglePanelClickThrough` | keys | | Pause `clickThrough` on every panel that has it on, and resume it. The pause isn't saved, and ends when `clickThrough` is turned on for another panel. |
 
 ### hotkeyGroups
 
@@ -1015,3 +1020,4 @@ Reads EVE's chat and game logs on a worker thread. Required by system names, not
 | `clear_notification_history` | `hotkeyClearNotificationHistory` |
 | `toggle_map_panel` | `hotkeyToggleMapPanel` |
 | `toggle_intel_panel` | `hotkeyToggleIntelPanel` |
+| `toggle_panel_click_through` | `hotkeyTogglePanelClickThrough` |

@@ -5,8 +5,7 @@ const activity = @import("activity.zig");
 const wire = @import("wire.zig");
 const ranges_mod = @import("ranges.zig");
 
-const SCREEN_X = ranges_mod.SCREEN_X;
-const SCREEN_Y = ranges_mod.SCREEN_Y;
+const SCREEN_POSITION = ranges_mod.SCREEN_POSITION;
 const HIDE_DEBOUNCE_MS = .{ 0, 5000 };
 const MERGE_WINDOW_SEC = .{ 1, 300 };
 
@@ -63,8 +62,8 @@ pub const ListView = struct {
     hide_debounce_ms: u32 = 500,
 
     pub const ranges = .{
-        .x = SCREEN_X,
-        .y = SCREEN_Y,
+        .x = SCREEN_POSITION,
+        .y = SCREEN_POSITION,
         .columns = .{ 1, 6 },
         .column_width = .{ 120, 500 },
         .font_size = ranges_mod.FONT_SIZE,
@@ -96,6 +95,8 @@ pub const HistoryPanel = struct {
     hide_when_no_eve_focus: bool = false,
     hide_debounce_ms: u32 = 500,
     opacity: u8 = 255,
+    /// The mouse goes to whatever is beneath it, unless the panels' click-through is paused.
+    click_through: bool = false,
     font_name: []const u8 = types.DEFAULT_FONT,
     font_size: i32 = types.DEFAULT_FONT_SIZE,
     font_weight: types.FontWeight = .regular,
@@ -114,8 +115,8 @@ pub const HistoryPanel = struct {
     pub const MAX_ROWS = .{ 1, 30 };
 
     pub const ranges = .{
-        .x = SCREEN_X,
-        .y = SCREEN_Y,
+        .x = SCREEN_POSITION,
+        .y = SCREEN_POSITION,
         .width = .{ 100, ranges_mod.MAX_WINDOW_WIDTH },
         .height = .{ 60, ranges_mod.MAX_WINDOW_HEIGHT },
         .max_rows = MAX_ROWS,
@@ -149,12 +150,16 @@ pub const MapPanel = struct {
     hide_when_no_eve_focus: bool = false,
     hide_debounce_ms: u32 = 500,
     opacity: u8 = 255,
+    /// The mouse goes to whatever is beneath it, unless the panels' click-through is paused.
+    click_through: bool = false,
+    /// While click-through: draws only what's on the map, with no background, buttons or cards.
+    map_only: bool = false,
     /// For the names on the map; its cards, buttons and tooltips use the configuration window's font.
     font_name: []const u8 = types.DEFAULT_FONT,
     font_size: i32 = types.DEFAULT_FONT_SIZE,
     font_weight: types.FontWeight = .bold,
     /// The first region shown, by CCP's ID, which outlasts a map update; The Forge by default.
-    region_id: u32 = 10000002,
+    region_id: u32 = DEFAULT_REGION_ID,
     /// A second region shown beside region_id, by CCP's ID; 0 for none.
     extra_region_id1: u32 = 0,
     /// A third region shown, by CCP's ID; 0 for none.
@@ -210,6 +215,8 @@ pub const MapPanel = struct {
     /// Systems just past a region, by CCP's ID, each showing MAX_BORDER_JUMPS past the region through it while a region it borders shows; earliest first.
     peered_system_ids: std.ArrayList(u32) = .empty,
 
+    /// The Forge.
+    pub const DEFAULT_REGION_ID = 10000002;
     /// The most the Pinned card lists.
     pub const MAX_PINNED_SYSTEMS = 32;
     /// As far as the map lays out border systems; a comptime check in its window holds the two together.
@@ -222,8 +229,8 @@ pub const MapPanel = struct {
     pub const MIN_HEIGHT = 374;
 
     pub const ranges = .{
-        .x = SCREEN_X,
-        .y = SCREEN_Y,
+        .x = SCREEN_POSITION,
+        .y = SCREEN_POSITION,
         .width = .{ MIN_WIDTH, ranges_mod.MAX_WINDOW_WIDTH },
         .height = .{ MIN_HEIGHT, ranges_mod.MAX_WINDOW_HEIGHT },
         .font_size = ranges_mod.FONT_SIZE,
@@ -269,6 +276,8 @@ pub const IntelPanel = struct {
     hide_when_no_eve_focus: bool = false,
     hide_debounce_ms: u32 = 500,
     opacity: u8 = 255,
+    /// While detached: the mouse goes to whatever is beneath it, unless the panels' click-through is paused.
+    click_through: bool = false,
     /// While detached; the map's Intel card uses the configuration window's font.
     font_name: []const u8 = types.DEFAULT_FONT,
     font_size: i32 = types.DEFAULT_FONT_SIZE,
@@ -284,8 +293,8 @@ pub const IntelPanel = struct {
     mute_sounds: bool = false,
 
     pub const ranges = .{
-        .x = SCREEN_X,
-        .y = SCREEN_Y,
+        .x = SCREEN_POSITION,
+        .y = SCREEN_POSITION,
         .width = .{ 160, ranges_mod.MAX_WINDOW_WIDTH },
         .height = .{ 120, ranges_mod.MAX_WINDOW_HEIGHT },
         .merge_window_sec = MERGE_WINDOW_SEC,
@@ -308,5 +317,14 @@ test "every panel section's defaults sit inside its ranges" {
         var section: Section = .{};
         section.validate();
         try testing.expectEqualDeep(Section{}, section);
+    }
+}
+
+test "a panel several monitors from the primary keeps its place" {
+    inline for (.{ ListView, HistoryPanel, MapPanel, IntelPanel }) |Section| {
+        var section: Section = .{ .x = -11_000, .y = 9_000 };
+        section.validate();
+        try testing.expectEqual(-11_000, section.x);
+        try testing.expectEqual(9_000, section.y);
     }
 }
