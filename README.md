@@ -3,16 +3,15 @@
 
 # EVE-Maj Preview
 
-[![Windows build](https://img.shields.io/github/actions/workflow/status/mrmjstc/eve-maj-preview/ci.yml?branch=main&label=Windows%20build&logo=data:image/svg%2Bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHBhdGggZmlsbD0id2hpdGUiIGQ9Ik0wIDBoMTEuNHYxMS40SDB6TTEyLjYgMEgyNHYxMS40SDEyLjZ6TTAgMTIuNmgxMS40VjI0SDB6TTEyLjYgMTIuNkgyNFYyNEgxMi42eiIvPjwvc3ZnPg%3D%3D)](https://github.com/mrmjstc/eve-maj-preview/actions/workflows/ci.yml)
-[![Linux build](https://img.shields.io/github/actions/workflow/status/mrmjstc/eve-maj-preview/linux.yml?branch=main&label=Linux%20build&logo=linux&logoColor=white)](https://github.com/mrmjstc/eve-maj-preview/actions/workflows/linux.yml)
-[![macOS build](https://img.shields.io/github/actions/workflow/status/mrmjstc/eve-maj-preview/macos.yml?branch=main&label=macOS%20build&logo=apple&logoColor=white)](https://github.com/mrmjstc/eve-maj-preview/actions/workflows/macos.yml)
-[![Release](https://img.shields.io/github/v/release/mrmjstc/eve-maj-preview)](https://github.com/mrmjstc/eve-maj-preview/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/mrmjstc/eve-maj-preview/total)](https://github.com/mrmjstc/eve-maj-preview/releases)
-[![winget](https://img.shields.io/winget/v/mrmjstc.EVE-MajPreview)](https://winstall.app/apps/mrmjstc.EVE-MajPreview)
-[![Code size](https://img.shields.io/github/languages/code-size/mrmjstc/eve-maj-preview)](https://github.com/mrmjstc/eve-maj-preview)
+[![Release](https://img.shields.io/github/v/release/z4nr34l/eve-maj-preview)](https://github.com/z4nr34l/eve-maj-preview/releases/latest)
 [![Zig](https://img.shields.io/badge/Zig-0.17.1-F7A41D?logo=zig&logoColor=white)](https://ziglang.org/download/)
-[![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20Linux%20%7C%20macOS-blue)](https://github.com/mrmjstc/eve-maj-preview/releases/latest)
-[![License](https://img.shields.io/github/license/mrmjstc/eve-maj-preview)](LICENSE)
+[![License](https://img.shields.io/github/license/z4nr34l/eve-maj-preview)](LICENSE)
+
+**This is the macOS version, released by ZanReal.** For Windows and Linux, see [mrmjstc/eve-maj-preview](https://github.com/mrmjstc/eve-maj-preview), the original by Mr Majestic.
+
+Download it for [Apple silicon](https://github.com/z4nr34l/eve-maj-preview/releases/latest/download/eve-maj-preview-macos-arm64.dmg) or [Intel](https://github.com/z4nr34l/eve-maj-preview/releases/latest/download/eve-maj-preview-macos-x86_64.dmg). It needs macOS 14 or later, and is signed and notarized.
+
+It follows the original: each version released there comes out here for macOS too. On top of it, this version has Monitor Setups, Copy EVE Settings, and choosing the monitor EVE starts on.
 
 <img src="https://mrmjstc.github.io/eve-maj-preview/img/settings-overview.png" alt="The settings window's Overview: a setup checklist, hotkey groups and a switch for each feature" width="49%"> <img src="https://mrmjstc.github.io/eve-maj-preview/img/settings-appearance.png" alt="The settings window's Appearance tab, with a live thumbnail preview" width="49%">
 ![EVE-Maj Preview thumbnails](http://i.mjst.cc/LCWl7iyvbE.gif)
@@ -78,14 +77,9 @@ Measured in a virtual machine running 20 simulated EVE clients, with 60 seconds 
 
 ## Installation
 
-Download the latest release, either:
+Open the disk image for [Apple silicon](https://github.com/z4nr34l/eve-maj-preview/releases/latest/download/eve-maj-preview-macos-arm64.dmg) or [Intel](https://github.com/z4nr34l/eve-maj-preview/releases/latest/download/eve-maj-preview-macos-x86_64.dmg) and drag EVE-Maj Preview to Applications. With Check for Updates on, it gets its updates from this repository's releases.
 
-- **Installer** (`eve-maj-preview-vX.Y.Z-windows-x64-setup.exe`): installs per-user under `%LocalAppData%\Programs` (no admin) with Start Menu shortcuts for the app and its configuration window
-- **Portable** (`eve-maj-preview-vX.Y.Z-windows-x64-portable.zip`): extract anywhere and run `eve-maj-preview.exe`
-- **Linux**: run `curl -fsSL https://mrmjstc.github.io/eve-maj-preview/install.sh | sh`, which asks where to install, or extract `eve-maj-preview-vX.Y.Z-linux-x86_64.tar.gz` and run `./install.sh` (`--help` lists its options). Both install per-user, by default under `~/.local/share/eve-maj-preview` (no root), with a menu entry. A fresh install shows the privacy policy and asks about update checks, and both name any packages you still need, such as a Vulkan driver for the settings window. `uninstall.sh` there removes it, and asks whether to delete your settings too (`--delete-settings` or `--keep-settings` answer for it)
-- **macOS** (14 or later): open `eve-maj-preview-vX.Y.Z-macos-arm64.dmg` (Apple silicon) or `-macos-x86_64.dmg` (Intel) and drag EVE-Maj Preview to Applications
-
-Everything, including the configuration window, runs from the single `eve-maj-preview.exe` (`eve-maj-preview` on Linux, linked into `~/.local/bin` by the installer). Double-click the tray icon (or run `eve-maj-preview.exe --config`) to open the configuration window.
+The app lives in the menu bar, and its icon's menu opens the configuration window.
 
 To build from source, see [docs/BUILDING.md](docs/BUILDING.md).
 
@@ -171,13 +165,9 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for a map of how the source mod
 
 ## Code Signing Policy
 
-Only the Windows executable and installer and the macOS app built by this repository's [release workflow](.github/workflows/release.yml) are signed, from a tagged commit in this repository, built on GitHub's own machines. Nothing built anywhere else is signed.
+Only the macOS app built by this repository's [release workflow](.github/workflows/macos-release.yml) is signed, from a tagged commit in this repository, built on GitHub's own machines. The workflow sends the built app to ZanReal's signing service, which signs it with ZanReal's Developer ID and has Apple notarize it.
 
-The macOS version is a ZanReal release: the workflow sends the built app to ZanReal's signing service, which signs it with ZanReal's Developer ID and has Apple notarize it.
-
-Committer, reviewer and approver: [mrmjstc](https://github.com/mrmjstc)
-
-Every change is reviewed before it's merged, and every release is approved by hand before it's signed.
+Upstream's releases are merged, tested, signed and released [by themselves](docs/BUILDING.md#releases-in-this-repository).
 
 Privacy: the app makes no network requests unless you turn on a feature that needs one. See the [privacy policy](PRIVACY.md) for what each feature contacts and how to turn it off.
 

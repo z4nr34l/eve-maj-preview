@@ -1,9 +1,9 @@
 //! Picking the release to update to from GitHub's list of releases, and the files it ships; no I/O.
 const std = @import("std");
 
-pub const RELEASES_URL = "https://github.com/mrmjstc/eve-maj-preview/releases";
+pub const RELEASES_URL = "https://github.com/z4nr34l/eve-maj-preview/releases";
 /// GitHub's API list, newest first; 100 covers skipping many releases at once.
-pub const API_URL = "https://api.github.com/repos/mrmjstc/eve-maj-preview/releases?per_page=100";
+pub const API_URL = "https://api.github.com/repos/z4nr34l/eve-maj-preview/releases?per_page=100";
 pub const SUMS_NAME = "SHA256SUMS.txt";
 pub const SIGNATURE_NAME = SUMS_NAME ++ ".sig";
 /// Downloads are fetched and run, so only this repo's are trusted.
@@ -259,27 +259,27 @@ const testing = std.testing;
 const TEST_RELEASES =
     \\[
     \\  {"tag_name": "v1.0.10-dev.2", "draft": false, "prerelease": true, "body": "dev 2 notes",
-    \\   "html_url": "https://github.com/mrmjstc/eve-maj-preview/releases/tag/v1.0.10-dev.2", "assets": []},
+    \\   "html_url": "https://github.com/z4nr34l/eve-maj-preview/releases/tag/v1.0.10-dev.2", "assets": []},
     \\  {"tag_name": "v1.0.11", "draft": true, "prerelease": false, "body": "draft notes", "assets": []},
     \\  {"tag_name": "v1.0.10", "draft": false, "prerelease": false, "body": "1.0.10 notes",
-    \\   "html_url": "https://github.com/mrmjstc/eve-maj-preview/releases/tag/v1.0.10",
+    \\   "html_url": "https://github.com/z4nr34l/eve-maj-preview/releases/tag/v1.0.10",
     \\   "assets": [
     \\     {"name": "eve-maj-preview-v1.0.10-windows-x64-setup.exe", "size": 6000000,
-    \\      "browser_download_url": "https://github.com/mrmjstc/eve-maj-preview/releases/download/v1.0.10/eve-maj-preview-v1.0.10-windows-x64-setup.exe"},
+    \\      "browser_download_url": "https://github.com/z4nr34l/eve-maj-preview/releases/download/v1.0.10/eve-maj-preview-v1.0.10-windows-x64-setup.exe"},
     \\     {"name": "eve-maj-preview-v1.0.10-windows-x64-portable.zip", "size": 5900000,
     \\      "browser_download_url": "https://example.com/eve-maj-preview-v1.0.10-windows-x64-portable.zip"},
     \\     {"name": "eve-maj-preview-v1.0.10-linux-x86_64.tar.gz", "size": 4100000,
-    \\      "browser_download_url": "https://github.com/mrmjstc/eve-maj-preview/releases/download/v1.0.10/eve-maj-preview-v1.0.10-linux-x86_64.tar.gz"},
+    \\      "browser_download_url": "https://github.com/z4nr34l/eve-maj-preview/releases/download/v1.0.10/eve-maj-preview-v1.0.10-linux-x86_64.tar.gz"},
     \\     {"name": "eve-maj-preview-v1.0.10-macos-arm64.dmg", "size": 9100000,
-    \\      "browser_download_url": "https://github.com/mrmjstc/eve-maj-preview/releases/download/v1.0.10/eve-maj-preview-v1.0.10-macos-arm64.dmg"},
+    \\      "browser_download_url": "https://github.com/z4nr34l/eve-maj-preview/releases/download/v1.0.10/eve-maj-preview-v1.0.10-macos-arm64.dmg"},
     \\     {"name": "eve-maj-preview-v1.0.10-macos-arm64.tar.gz", "size": 8200000,
-    \\      "browser_download_url": "https://github.com/mrmjstc/eve-maj-preview/releases/download/v1.0.10/eve-maj-preview-v1.0.10-macos-arm64.tar.gz"},
+    \\      "browser_download_url": "https://github.com/z4nr34l/eve-maj-preview/releases/download/v1.0.10/eve-maj-preview-v1.0.10-macos-arm64.tar.gz"},
     \\     {"name": "eve-maj-preview-v1.0.10-macos-x86_64.tar.gz", "size": 8800000,
-    \\      "browser_download_url": "https://github.com/mrmjstc/eve-maj-preview/releases/download/v1.0.10/eve-maj-preview-v1.0.10-macos-x86_64.tar.gz"},
+    \\      "browser_download_url": "https://github.com/z4nr34l/eve-maj-preview/releases/download/v1.0.10/eve-maj-preview-v1.0.10-macos-x86_64.tar.gz"},
     \\     {"name": "SHA256SUMS.txt", "size": 200,
-    \\      "browser_download_url": "https://github.com/mrmjstc/eve-maj-preview/releases/download/v1.0.10/SHA256SUMS.txt"},
+    \\      "browser_download_url": "https://github.com/z4nr34l/eve-maj-preview/releases/download/v1.0.10/SHA256SUMS.txt"},
     \\     {"name": "SHA256SUMS.txt.sig", "size": 128,
-    \\      "browser_download_url": "https://github.com/mrmjstc/eve-maj-preview/releases/download/v1.0.10/SHA256SUMS.txt.sig"}
+    \\      "browser_download_url": "https://github.com/z4nr34l/eve-maj-preview/releases/download/v1.0.10/SHA256SUMS.txt.sig"}
     \\   ]},
     \\  {"tag_name": "v1.0.9-dev.1", "draft": false, "prerelease": true, "body": "dev 1 notes",
     \\   "html_url": "https://evil.example/releases", "assets": []},
@@ -361,11 +361,11 @@ test "pickNewest ignores an asset whose name is a path" {
     const releases =
         \\[{"tag_name": "v2.0.0", "prerelease": false, "assets": [
         \\  {"name": "../../eve-maj-preview-v2.0.0-windows-x64-setup.exe", "size": 1,
-        \\   "browser_download_url": "https://github.com/mrmjstc/eve-maj-preview/releases/download/v2.0.0/x-setup.exe"},
+        \\   "browser_download_url": "https://github.com/z4nr34l/eve-maj-preview/releases/download/v2.0.0/x-setup.exe"},
         \\  {"name": "..\\\\eve-maj-preview-v2.0.0-linux-x86_64.tar.gz", "size": 1,
-        \\   "browser_download_url": "https://github.com/mrmjstc/eve-maj-preview/releases/download/v2.0.0/x-linux-x86_64.tar.gz"},
+        \\   "browser_download_url": "https://github.com/z4nr34l/eve-maj-preview/releases/download/v2.0.0/x-linux-x86_64.tar.gz"},
         \\  {"name": "../eve-maj-preview-v2.0.0-macos-arm64.tar.gz", "size": 1,
-        \\   "browser_download_url": "https://github.com/mrmjstc/eve-maj-preview/releases/download/v2.0.0/x-macos-arm64.tar.gz"}
+        \\   "browser_download_url": "https://github.com/z4nr34l/eve-maj-preview/releases/download/v2.0.0/x-macos-arm64.tar.gz"}
         \\]}]
     ;
     const found = (try pickNewest(arena.allocator(), releases, try parseTagVersion("1.0.0"), false)) orelse return error.TestExpectedRelease;
@@ -380,13 +380,13 @@ test "pickNewest ignores packages named for another release" {
     const releases =
         \\[{"tag_name": "v1.0.11", "prerelease": false, "assets": [
         \\  {"name": "eve-maj-preview-v1.0.9-windows-x64-setup.exe", "size": 1,
-        \\   "browser_download_url": "https://github.com/mrmjstc/eve-maj-preview/releases/download/v1.0.11/eve-maj-preview-v1.0.9-windows-x64-setup.exe"},
+        \\   "browser_download_url": "https://github.com/z4nr34l/eve-maj-preview/releases/download/v1.0.11/eve-maj-preview-v1.0.9-windows-x64-setup.exe"},
         \\  {"name": "eve-maj-preview-v1.0.11-dev.1-windows-x64-portable.zip", "size": 1,
-        \\   "browser_download_url": "https://github.com/mrmjstc/eve-maj-preview/releases/download/v1.0.11/eve-maj-preview-v1.0.11-dev.1-windows-x64-portable.zip"},
+        \\   "browser_download_url": "https://github.com/z4nr34l/eve-maj-preview/releases/download/v1.0.11/eve-maj-preview-v1.0.11-dev.1-windows-x64-portable.zip"},
         \\  {"name": "eve-maj-preview-v1.0.11-linux-x86_64.tar.gz", "size": 1,
-        \\   "browser_download_url": "https://github.com/mrmjstc/eve-maj-preview/releases/download/v1.0.11/eve-maj-preview-v1.0.11-linux-x86_64.tar.gz"},
+        \\   "browser_download_url": "https://github.com/z4nr34l/eve-maj-preview/releases/download/v1.0.11/eve-maj-preview-v1.0.11-linux-x86_64.tar.gz"},
         \\  {"name": "eve-maj-preview-v1.0.9-macos-arm64.tar.gz", "size": 1,
-        \\   "browser_download_url": "https://github.com/mrmjstc/eve-maj-preview/releases/download/v1.0.11/eve-maj-preview-v1.0.9-macos-arm64.tar.gz"}
+        \\   "browser_download_url": "https://github.com/z4nr34l/eve-maj-preview/releases/download/v1.0.11/eve-maj-preview-v1.0.9-macos-arm64.tar.gz"}
         \\]}]
     ;
     const found = (try pickNewest(arena.allocator(), releases, try parseTagVersion("1.0.10"), false)) orelse return error.TestExpectedRelease;

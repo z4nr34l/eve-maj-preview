@@ -11,3 +11,10 @@
 
 # Vendored knots (see docs/BUILDING.md), kept out of GitHub language stats.
 deps/** linguist-vendored
+
+# For tools/fork/sync_upstream.sh: the changelog is upstream's, and where both changed the docs, these stay.
+docs/CHANGELOG.md merge=upstream
+docs/ARCHITECTURE.md merge=keep-ours
+docs/CONFIGURATION.md merge=keep-ours
+docs/BUILDING.md merge=keep-ours
+README.md merge=keep-ours

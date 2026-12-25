@@ -90,5 +90,13 @@ An ad-hoc build runs on the Mac that made it, but Gatekeeper blocks a downloaded
 
 Releases are signed by ZanReal's signing service, so no Apple certificate or key is kept here. With `ZANREAL_SIGNING_KEY` set, the script sends the built app, zipped, to the service, which signs it with ZanReal's Developer ID, has Apple notarize it and staples the ticket. That usually takes a few minutes, and the script waits up to about two hours. It then checks that it got the same app back, signed and notarized, and packages that one. The disk image itself isn't signed; the app in it is what Gatekeeper checks. The service signs only the bundle ID `com.zanreal.evemaj`, so `Info.plist` must keep it. With `--require-signature` the script fails if there's no key.
 
-The release workflow builds these on macOS runners, for both processors, and publishes them inside the signed checksums. It reads the key from the repository secret `ZANREAL_SIGNING_KEY`, which ZanReal issues, and passes it on only for `v*` tags, never for pull requests. Without it the release still happens, with an ad-hoc signed macOS app; with it, the job fails unless the app is signed and notarized.
+#### Releases in this repository
+
+`main` here is upstream's `dev` with the macOS version on top.
+
+- `.github/workflows/sync-upstream.yml` runs every six hours and merges the next upstream release, dev build or `dev` commit, one at a time. Once the tests pass it pushes the merge, and releases the first two for macOS under upstream's version.
+- `.github/workflows/macos-release.yml` builds a tag for both processors, has the app signed and notarized, and publishes it. For a macOS-only fix, tag `main` as `vX.Y.Z-mac.N` after the version it's based on, and run it by hand. If releasing fails, run it again with the same tag.
+- When a merge conflicts, the sync fails until it's merged by hand: `tools/fork/sync_upstream.sh find`, then `tools/fork/sync_upstream.sh merge <commit> <name>`, and commit what's left to resolve. The changelog is always upstream's, and `.gitattributes` lists the docs that keep this version where both changed.
+
+The workflows need two repository secrets: `ZANREAL_SIGNING_KEY`, which ZanReal issues, and `UPDATE_SIGNING_KEY`, whose public half is in `src/update/signature.zig`. Losing the second means installed copies can't update themselves any more.
 

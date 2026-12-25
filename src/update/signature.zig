@@ -5,7 +5,7 @@ const Ed25519 = std.crypto.sign.Ed25519;
 const Sha256 = std.crypto.hash.sha2.Sha256;
 
 /// The public half of the key the Release workflow signs with; tools/update-signing-key.ps1 made it.
-pub const PUBLIC_KEY: [Ed25519.PublicKey.encoded_length]u8 = hexBytes(Ed25519.PublicKey.encoded_length, "414755cfb98f0bc173b67b7a7eb51346fef68c325330e5276bf033375a87da4f");
+pub const PUBLIC_KEY: [Ed25519.PublicKey.encoded_length]u8 = hexBytes(Ed25519.PublicKey.encoded_length, "49a5382a1ac5737fc7364ae5e476d6cbd3a2e9c4ac132a731ccffe9c5158b07b");
 pub const SEED_LENGTH = Ed25519.KeyPair.seed_length;
 pub const SIGNATURE_HEX_LENGTH = Ed25519.Signature.encoded_length * 2;
 pub const SEED_HEX_LENGTH = SEED_LENGTH * 2;
