@@ -31,6 +31,8 @@ jobs:
   package:
     # Both build on Apple silicon.
     runs-on: macos-latest
+    # Notarizing usually takes a few minutes.
+    timeout-minutes: 60
     strategy:
       matrix:
         arch: [arm64, x86_64]
@@ -51,8 +53,11 @@ jobs:
 
       - name: Fetch dependencies
         run: |
-          for i in 1 2 3; do zig build --fetch=all && exit 0; done
-          exit 1
+          # Zig's own download has no time limit, and hangs on some runners.
+          for url in $(sed -n 's/.*\.url = "\(https[^"]*\)".*/\1/p' build.zig.zon); do
+            curl -fsSL --retry 5 --retry-all-errors --connect-timeout 20 --max-time 120 -o "$RUNNER_TEMP/dependency.tar.gz" "$url"
+            zig fetch "$RUNNER_TEMP/dependency.tar.gz"
+          done
 
       # VERSION is embedded at compile time, and only the tag has the dev or mac number.
       - name: Package without signing
@@ -106,12 +111,19 @@ jobs:
             cp "dist/eve-maj-preview-$TAG-macos-$arch.dmg" "dist/eve-maj-preview-macos-$arch.dmg"
           done
 
+      - name: Fetch dependencies
+        run: |
+          # Zig's own download has no time limit, and hangs on some runners.
+          for url in $(sed -n 's/.*\.url = "\(https[^"]*\)".*/\1/p' build.zig.zon); do
+            curl -fsSL --retry 5 --retry-all-errors --connect-timeout 20 --max-time 120 -o "$RUNNER_TEMP/dependency.tar.gz" "$url"
+            zig fetch "$RUNNER_TEMP/dependency.tar.gz"
+          done
+
       # The app installs an update only when these checksums are signed with the key it trusts.
       - name: Sign the checksums
         env:
           UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
         run: |
-          for i in 1 2 3; do zig build --fetch=all && break; done
           (cd dist && sha256sum -- * > ../SHA256SUMS.txt && mv ../SHA256SUMS.txt .)
           zig build sign-sums -- sign dist/SHA256SUMS.txt
 
