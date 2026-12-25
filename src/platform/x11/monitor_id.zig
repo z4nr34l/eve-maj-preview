@@ -40,8 +40,9 @@ pub fn name(monitor: MonitorId, buffer: *[monitor_id.NAME_CAPACITY]u8) ?[]const 
     const connection = connection_mod.current() orelse return "";
     const found = displays.find(monitor.toInt()) orelse return null;
     if (found.output) |output| {
-        if (connection.outputProperty(output, connection.atoms.edid)) |property| {
-            defer property.free();
+        if (connection.outputProperty(output, connection.atoms.edid)) |found_property| {
+            var property = found_property;
+            defer property.deinit();
             if (edid.monitorName(property.bytes())) |monitor_name| return copyInto(buffer, monitor_name);
         }
     }

@@ -22,6 +22,7 @@ test {
     _ = @import("chatlog/tail_math.zig");
     _ = @import("chatlog/utf16.zig");
     _ = @import("clients/auto_colors.zig");
+    _ = @import("clients/character_list.zig");
     _ = @import("clients/exclusions.zig");
     _ = @import("clients/name_book.zig");
     _ = @import("clients/roster.zig");
@@ -109,7 +110,6 @@ test {
     _ = @import("log/redact.zig");
     _ = @import("map/activity.zig");
     _ = @import("map/campaigns.zig");
-    _ = @import("map/connections.zig");
     _ = @import("map/constellation_split.zig");
     _ = @import("map/evestars.zig");
     _ = @import("map/faction_warfare.zig");
@@ -168,6 +168,7 @@ test {
     _ = @import("panels/title_bar.zig");
     _ = @import("performance/plan.zig");
     _ = @import("platform/atomic_file.zig");
+    _ = @import("platform/font_files.zig");
     _ = @import("platform/fonts.zig");
     _ = @import("platform/freetype/font.zig");
     _ = @import("platform/linux/desktop_entry.zig");

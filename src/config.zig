@@ -153,8 +153,9 @@ pub const Config = struct {
     allocator: std.mem.Allocator,
     /// Owned; freed in deinit.
     profile_name: []const u8,
-    /// Reset to the current values after loading; format_version is only read to migrate older profiles.
+    /// Reset to PROFILE_FORMAT_IDENTIFIER after loading.
     app: []const u8 = PROFILE_FORMAT_IDENTIFIER,
+    /// Read only to migrate older profiles, then reset to the current version.
     format_version: u32 = PROFILE_FORMAT_VERSION,
     thumbnail: Thumbnail = .{},
     notifications: Notifications = .{},
@@ -192,7 +193,7 @@ pub const Config = struct {
     places_setup: ?SetupId = null,
     /// The sections' places on the other monitor setups; config/setup_switch.zig swaps them in.
     setup_places: std.ArrayList(SetupPlaces) = .empty,
-    /// Global.simple_mode, copied in by the app; features read it only through the methods below.
+    /// Global.simple_mode, copied in by the app; features read it through the methods below, except the tray menu, which is laid out for it.
     is_simple_mode: bool = false,
     /// While Global.hide_character_names is on, the roster's stand-ins, set by the app; null shows names.
     name_book: ?*const name_book_mod.NameBook = null,
@@ -201,7 +202,7 @@ pub const Config = struct {
 
     /// A profile without a windowFilters key gets the EVE filter; an empty list stays empty.
     pub const wire_defaults = .{
-        .window_filters = &[_]WindowFilter.Wire{WindowFilter.DEFAULT},
+        .window_filters = &[_]WindowFilter.Wire{WindowFilter.default},
     };
 
     pub const Wire = wire.Wire(Config);

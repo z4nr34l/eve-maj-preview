@@ -326,6 +326,9 @@ def check_names(s):
         m = re.match(r"^(?:pub\s+)?const\s+(\w+)(?:\s*:\s*[^=]+)?\s*=\s*(-?\d|\")", line)
         if m and re.search(r"[a-z]", m.group(1)) and path not in HEADER_FILES:
             s.add(i, "constant-case", f"module-level constant '{m.group(1)}' should be SCREAMING_SNAKE")
+        m = re.match(r"^\s+(?:pub\s+)?const\s+([A-Z][A-Z0-9_]+)\b(?!\s*=\s*(?:packed\s+|extern\s+)?(?:struct|enum|union|opaque)\b)", line)
+        if m and not is_schema_file:
+            s.add(i, "constant-case", f"constant '{m.group(1)}' is inside a type or function, so it's snake_case")
         m = re.match(r"^(?:pub\s+)?var\s+(\w+)", line)
         if m and not m.group(1).startswith("g_"):
             s.add(i, "global-prefix", f"mutable global '{m.group(1)}' needs the g_ prefix")
@@ -373,10 +376,10 @@ def check_names(s):
         if m and "extern" not in code:
             s.add(i, "get-prefix", f"function '{m.group(1)}': name it for what it returns, without get (§2)")
 
-    # _mod only when the bare stem would clash; config_mod is STYLE.md's own example, since `config` is a common field name.
+    # _mod only when the bare stem would clash.
     for i, line in enumerate(lines):
         m = re.match(r"^const (\w+)_mod = @import\(\"(?:[^\"]*/)?(\w+)\.zig\"\);", line)
-        if m and m.group(1) == m.group(2) and m.group(1) != "config" and m.group(1) not in declared and not re.search(r"\bfn " + m.group(1) + r"\b", s.text):
+        if m and m.group(1) == m.group(2) and m.group(1) not in declared and not re.search(r"\bfn " + m.group(1) + r"\b", s.text):
             s.add(i, "mod-alias", f"'{m.group(1)}_mod': nothing named '{m.group(1)}' clashes, so drop _mod")
 
     # An alias may add a folder or _mod to the stem, but keeps the stem, so a reader can find the file; vk is STYLE.md's one exception.

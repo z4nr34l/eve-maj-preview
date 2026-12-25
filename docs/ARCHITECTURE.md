@@ -143,7 +143,7 @@ All paths are relative to the app's folder, which each entry point makes the wor
 | `persistent.auto_minimizer` | Whole run; reset when a different profile loads, restarting each client's idle delay. |
 | `rebuilt.hotkey_manager` | Rebuilt by `restart.run` on every reload. |
 | `cycle` | Each cycle hotkey's position; reset whenever the hotkey manager is rebuilt. |
-| `rebuilt.thumbnail_set` | Built at startup, or on a reload after a build failed, then kept, since remaking its windows shows them one by one. A Save only refills it, as the dialog has already previewed the changes. A profile switch restyles it in place, following a new view mode, then refills it. |
+| `rebuilt.thumbnail_set` | Built at startup, or on a reload after a build failed, then kept, since remaking its windows is slow. A Save only refills it, as the dialog has already previewed the changes. A profile switch restyles it in place, following a new view mode, then refills it. |
 | `rebuilt.chatlog_monitor` | Kept across reloads, paused while they run. Rebuilt only when the log folders change, and destroyed when log monitoring is turned off. |
 | `rebuilt.list_window` | Built and torn down with `thumbnail_set`, and by `followViewMode` when the view mode starts or stops showing it; `client_list` and `thumbnails_and_list` modes only. |
 
@@ -219,7 +219,7 @@ Work that runs less often than every tick (every 2 s, every 15 min, ...) is time
 2. alert_effects.releaseUnused      on full-scan ticks only: stop audio threads no alert uses
 3. Scout.update(should_scan)        hook events, plus a full EnumWindows at least once a second
 4. Roster.sync / refreshConfig / setActive
-                                    mirror Scout's windows, read new names' settings, record the foreground window
+                                    mirror Scout's windows, list newly logged-in characters in the profile (character_list.addTo), read new names' settings, record the foreground window
 5. CpuPriority.update               set each client's CPU priority from its role, slowing background ones once focus settles
 6. Verifier.followSync              auto-move clients that joined or logged in and verify pending moves; then actions.minimizeJoined starts new ones minimized
 7. taskbar.Marks.sync               mark clients so the taskbar hides over them (hide_taskbar_over_clients) and doesn't peek at them (block_taskbar_peek): all on a setting change or Explorer restart, else new ones
@@ -230,27 +230,26 @@ Work that runs less often than every tick (every 2 s, every 15 min, ...) is time
 12. focus.afterActiveRefresh        record focus, resync cycle cursors
 13. Roster.expireAlerts             drop expired alerts; flashing ones redraw, and once more as the flash ends
 14. Roster.refreshMinimized         each client's minimized state, skipping the dragged one
-15. ThumbnailSet.updateConnections  the thumbnails' connection maps, from the intel pins
-16. ThumbnailSet.update             create, destroy or rename thumbnails to match the roster
-17. ThumbnailSet.checkHover         clear the hover border and zoom of thumbnails the cursor has left
-18. DialogHooks.follow_tick         the open dialog redraws after a login, logout or close (Characters tab), a thumbnail move (Placement tab), or a name lookup or a pass over the copy rules (EVE Settings tab)
-19. ListWindow.render               the client list, when shown
-20. AutoMinimizer.check             minimize idle clients on the roster
-21. ThumbnailSet / Panels.followScreens, ThumbnailSet.repairLivePreviews, CharacterAccounts.follow
+15. ThumbnailSet.update             create, destroy or rename thumbnails to match the roster
+16. ThumbnailSet.checkHover         clear the hover border and zoom of thumbnails the cursor has left
+17. DialogHooks.follow_tick         the open dialog redraws after a client starts, logs in or out, or closes (Characters tab), a thumbnail move (Placement tab), or a name lookup or a pass over the copy rules (EVE Settings tab)
+18. ListWindow.render               the client list, when shown
+19. AutoMinimizer.check             minimize idle clients on the roster
+20. ThumbnailSet / Panels.followScreens, ThumbnailSet.repairLivePreviews, CharacterAccounts.follow
                                     on full-scan ticks only: follow a change of monitor setup (control/monitor_setups.zig), then place every thumbnail again once monitors come or go, keep the panels on a connected one, start again any live preview the OS dropped, and learn which account each new client is on
-22. chatlog.Monitor.update + drain  delivery.deliver: findings to Roster (systems), Intel (pins), Notifier (alerts) and Scout
-23. Panels.update                   the map takes new feed snapshots; then every panel renders, after the chatlog so they list this tick's alerts
-24. Trackers.tick                   throttled push of rates and resources onto the roster; alerts via Notifier;
+21. chatlog.Monitor.update + drain  delivery.deliver: findings to Roster (systems), Intel (pins), Notifier (alerts) and Scout
+22. Panels.update                   the map takes new feed snapshots; then every panel renders, after the chatlog so they list this tick's alerts
+23. Trackers.tick                   throttled push of rates and resources onto the roster; alerts via Notifier;
                                     then redraw the thumbnails it marked dirty
-25. Checker.checkIfDue              every 2 s, Travel Mode's left-behind check
-26. Fetcher.fetchIfStale            hourly, with no EVE client open: fetch ore prices if the saved ones are stale
-27. LayoutCopier.follow             run what's asked for or due of the copy rules
-28. GameWindow.follow               on full-scan ticks, macOS only: keep the monitor and UI scale EVE starts with as the setup in use has them
-29. followClientLogFolders          on a client change, off Windows: a missing log folder takes that client's Wine prefix's
-30. adjust tick interval            scan rate while awake or busy, else the 1 s idle rate
+24. Checker.checkIfDue              every 2 s, Travel Mode's left-behind check
+25. Fetcher.fetchIfStale            hourly, with no EVE client open: fetch ore prices if the saved ones are stale
+26. LayoutCopier.follow             run what's asked for or due of the copy rules
+27. GameWindow.follow               on full-scan ticks, macOS only: keep the monitor and UI scale EVE starts with as the setup in use has them
+28. followClientLogFolders          on a client change, off Windows: a missing log folder takes that client's Wine prefix's
+29. adjust tick interval            scan rate while awake or busy, else the 1 s idle rate
 ```
 
-`tick` runs steps 4–12 as `discoverWindows`, 13–20 as `updateThumbnails`, 22 as `ingestLogs` and 23–25 as `updatePanels`; 26 is `Fetcher.fetchIfStale`, 27 `LayoutCopier.follow`, 28 `GameWindow.follow`, 29 `followClientLogFolders` and 30 `scheduleNextTick`.
+`tick` runs steps 4–12 as `discoverWindows`, 13–19 as `updateThumbnails`, 21 as `ingestLogs` and 22–24 as `updatePanels`; 25 is `Fetcher.fetchIfStale`, 26 `LayoutCopier.follow`, 27 `GameWindow.follow`, 28 `followClientLogFolders` and 29 `scheduleNextTick`.
 
 ## Threads and concurrency
 
@@ -324,16 +323,16 @@ The dialog helpers, ore prices and map feeds all run through `util/background.zi
 - **`thumbnail/set.zig` (`ThumbnailSet`):** Owns the `ThumbnailWindow` list (linear search; a few dozen at most), keeps it in step with `Scout`, schedules layout, owns the `Renderer` and `DragOverlays`, and borrows App's `AutoColorStore`. Callers outside `thumbnail/` reach the hover zoom and drag overlays through its methods.
 - **`thumbnail/window.zig` (`ThumbnailWindow`):** One per client in `thumbnails` and `thumbnails_and_list` modes, keyed by `source_window` to its roster client. Its two windows are a `platform/thumbnail_windows.zig` `Pair`, which the hover zoom, arrange, drag and snapping also go through rather than an `HWND`:
   1. The picture, with the client's live preview (`platform/live_preview.zig`), or a plain fill when live preview is off for that character, which `Pair.setBackground` keeps on the window: painted on `WM_ERASEBKGND` on Windows, the window's own background on X11. `applyLivePreview()` starts or stops it when settings change.
-  2. The overlay on top (border, texts, connection map, alerts), drawn into the pair's `OverlayBitmap` and shown with `present`.
+  2. The overlay on top (border, texts, alerts), drawn into an `OverlayBitmap` that every overlay of its size shares (`thumbnail/overlay_tools.zig`) and shown with `present`. X11 can lose what a window shows, so an exposed overlay is drawn again.
   - In `client_list` and `nothing` modes the set holds no thumbnails.
   - Whether thumbnails are shown (the visibility hotkey, auto-hide when focus leaves EVE) applies to the whole set, through `ThumbnailSet.visibility`. Only the region tool hides individual thumbnails.
   - A thumbnail's render state (active, inactive, alert, minimized, dragging) isn't stored; `effectiveRenderState()` works it out on each render.
   - Hover isn't a render state: `is_hovered`, which only `ThumbnailSet.setHovered` writes, swaps in the hover border alone, redrawing just that thumbnail.
 - Two `ThumbnailWindow` fields belong to other modules, which alone write them: `render_cache` to `thumbnail/overlay.zig`, and `is_dragged` to `drag/thumbnail.zig`, which also alone writes `ThumbnailSet.drag_grab`.
 - **Rendering:**
-  - `thumbnail/renderer.zig`: owns `FontCache` and `HoverZoom`; skips a redraw when `RenderSettings` are unchanged.
+  - `thumbnail/renderer.zig`: owns the overlays' `Tools` (the `FontCache` and shared bitmaps) and `HoverZoom`; skips a redraw when `RenderSettings` are unchanged.
   - `thumbnail/look.zig` (pure, tested): decides `RenderSettings`, everything the overlay shows, from the profile and a `Subject` (the thumbnail's state as plain values). Settings are compared by walking their fields at comptime, so a newly added field is never left out of the comparison.
-  - `thumbnail/overlay.zig`: reads what only Win32 can tell (DPI, client size, minimized, the clock) into that `Subject`, then paints.
+  - `thumbnail/overlay.zig`: reads what only the OS can tell (DPI, client size, minimized, the clock) into that `Subject`, then paints.
     - Its `render_cache` points into the thumbnail's strings rather than copying them. So those strings are only replaced through `ThumbnailWindow.replaceText`, which clears `render_cache.settings` first so the cache never reads a freed string.
   - `thumbnail/draw.zig`: text, border and exclusion primitives; text goes through `platform/text.zig`'s `Pen`, so it compiles for Linux too.
   - `thumbnail/hover_zoom.zig` + `layout/zoom.zig`: click-through enlarged copy under the cursor.
@@ -363,6 +362,7 @@ The dialog helpers, ore prices and map feeds all run through `util/background.zi
   - `Context` (allocator, store, auto colours, instance), from `App.panelContext`, is what a panel builds its window from.
   - `Host` (App's `PANEL_HOST`) gives the current `ThumbnailSet`, roster and cycle exclusions, and runs a `Request` such as activating a client, showing a system on the map, suspending hotkeys or opening a settings page.
 - `panels/list_view.zig` + `list_look.zig` (pure, tested): the client list in `client_list` and `thumbnails_and_list` modes, drawn from the roster. `list_look` holds the sizes, colours, stat text and row order (Tracked, Alphabetical, Configured, grouped by system), and is shared with the dialog preview and the History Panel.
+  - Its Custom order is the profile's `characters` order, which Cycle All Clients and thumbnail spaces ordered by characters follow too. It's reordered in the Characters tab's roster, which the setting links to.
 - Shared by the panels in `panels/`:
   - `panel_chrome.zig`: draws the fonts, header, frame and text that the Client List and the History, Intel and Map panels share, so they can't drift apart. Text goes through its `Writer`, a `platform/text.zig` pen with a selected font; `drawSpaced` tracks the map's legend headings.
   - `panel_look.zig` (pure, tested): what the panels share: how ages read, when the panels show, and `hashSettings`, which hashes a whole settings section into a render signature so no setting is left out.
@@ -421,7 +421,7 @@ Every file here except the `*_feed.zig` ones does no I/O and is tested; the feed
 | `system_names.zig` | Systems' Chinese, Japanese, Korean and other translated names mapped to English, from the embedded `system_names.bin`, which `build_universe.py` also writes. |
 | `layout.zig` | Where everything is drawn. Systems sit at their positions on CCP's flattened map, with up to four regions side by side, and optionally the systems a few jumps past them, or past gates the user peers through, each connected piece set just outside the gates leading in; gates between regions curve around systems in the way. Also places exits and portals (short stubs leading to Thera, Turnur or an Ansiblex gate's far end), applies zoom and pan, and places labels. |
 | `overview.zig` | New Eden as bubbles, for picking a region. |
-| `markers.zig` | The marks both the Map Panel and the thumbnails' connection map draw, so they look the same: system markers, rings, gate colours, exits and intel halos. |
+| `markers.zig` | The marks the Map Panel draws: system markers, rings, gate colours, exits and intel halos. |
 | `security.zig` | A system's security as the game shows it, colour and text, for the map, client list, dialog preview and thumbnails. |
 | `search.zig` | Names in the embedded map. |
 | `jump_range.zig` | Ship jump ranges and the systems in reach, by the embedded map's true 3D positions. |
@@ -429,9 +429,8 @@ Every file here except the `*_feed.zig` ones does no I/O and is tested; the feed
 | `campaigns_feed.zig` | A running sov timer's scores, refreshed every 10 s between snapshots. |
 | `zkill.zig` + `zkill_feed.zig` | zKillboard's live kills, and the names of their ships and victims. |
 | `holder_colors.zig` | Sovereignty colours: fixed for NPC factions, picked from logos for alliances. |
-| `connections.zig` | The systems a few gates out from a client's system, and the intel pinned on them, for the thumbnails' connection map. |
 | `nearest.zig` | Which positions are nearest a system by gate jumps, ties kept. Used by the chatlog worker's intel routing and the Intel Panel's "N jumps from X", each with its own range and filter. |
-| `intel.zig` | `Intel` on `App`: intel's one owner, holding the pins (`intel_pins.zig`) and the report history. Read by the Map Panel, Intel Panel, `Notifier` and the thumbnails' connection map. |
+| `intel.zig` | `Intel` on `App`: intel's one owner, holding the pins (`intel_pins.zig`) and the report history. Read by the Map Panel, Intel Panel and `Notifier`. |
 | `evestars.zig` + `evestars_feed.zig` | The Eve Stars route API: sends, route plans, the Ansiblex list and the saved avoid list. |
 | `constellation_split.zig` | Which system of a sov timer's constellation each character is sent to, for Spread Over Constellation. |
 | `activity.zig` + `activity_feed.zig` | Eve Stars' per-system kills and jumps, totalled over the span picked in the panel (ESI only gives the last hour), and its NPC kills for the last two single hours. |
@@ -612,7 +611,7 @@ Copy EVE Settings, and what it needs to know about the files EVE keeps in its `s
 - **`store.zig` (`ProfileStore`):** the only writer of the running profile.
   - `live`: what the app shows, including unsaved dialog edits. Read by `ThumbnailSet` and panels.
   - `saved`: what's on disk. Read by setup-once consumers: `Scout` filters, hotkey bindings, chatlog, trackers, the tick timer.
-  - Runtime changes (drags, tray toggles, group membership, pinned systems) apply to both and save immediately. `update` takes a struct literal mirroring `Config`'s nesting, e.g. `.{ .display = .{ .start_x = 10 } }`; `updateSection` takes one for a single named section. (These aren't `patch.zig` ops.)
+  - Runtime changes (drags, tray toggles, group membership, pinned systems, characters listed at login) apply to both and save immediately. `update` takes a struct literal mirroring `Config`'s nesting, e.g. `.{ .display = .{ .start_x = 10 } }`; `updateSection` takes one for a single named section. (These aren't `patch.zig` ops.)
   - `commit` (Save) clones `live` → `saved`; `discard` clones `saved` → `live`.
 - **Other modules:**
   - `patch.zig`: path-addressed `set` / `insert` / `remove` / `move` ops; keyed lists (`characters`, `hotkeyGroups`, `thumbnailSpaces`, `copyRules`) are addressed by a runtime `id`, which `assignIds` gives each item from the `ProfileStore`'s `Ids` counter. Imports are applied as these ops.
@@ -819,7 +818,7 @@ One-shot HTTPS for the feeds, ESI prices, portraits and update checks.
   - **On X11** (`x11/displays.zig`), lookups run every tick, so the monitor list is kept until XRandR reports a change or a second passes (virtual monitors added with xrandr send no event). The work area is `_NET_WORKAREA` clipped to the monitor, and DPI is the desktop's `Xft.dpi` (`x11/resources.zig`, pure), the same on every monitor.
 - **`platform/thumbnail_windows.zig`:** a thumbnail's windows.
   - `Pair`: a thumbnail's or the hover zoom's two windows, the live preview's picture and the overlay above it, with what thumbnails ask of them (show, place, size, opacity, click-through, present).
-  - `Batch`: many moves applied together.
+  - `Batch`: many moves, or new thumbnails shown, applied together. `ThumbnailSet` keeps new ones hidden until they're placed and drawn, then shows them in one batch; X11 can't draw to a hidden window (`DRAWS_WHILE_HIDDEN`), so there each shows as it's made.
   - `Handler`: what input and window messages on any pair do, which `registerClasses` takes.
   - **Windows:** two layered popups, whose window procedures call the `Handler`, placed with `DeferWindowPos`.
   - **X11:** override-redirect windows, the overlay an ARGB one, with opacity through `_NET_WM_WINDOW_OPACITY`, click-through as an empty XFixes input shape, and the source client in a window property. `handleNativeEvent` decodes X events for the `Handler`.

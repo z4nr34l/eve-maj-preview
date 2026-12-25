@@ -3,11 +3,11 @@ const std = @import("std");
 const clock = @import("../platform/clock.zig");
 const window_id = @import("../platform/window_id.zig");
 const window_scan = @import("../platform/window_scan.zig");
-const config_mod = @import("../config.zig");
+const config = @import("../config.zig");
 const log = @import("../log.zig");
 
 const ProcessWatch = window_scan.ProcessWatch;
-const WindowFilter = config_mod.WindowFilter;
+const WindowFilter = config.WindowFilter;
 const WindowId = window_id.WindowId;
 const slog = log.Scoped("scout");
 
@@ -61,9 +61,9 @@ pub const UpdateResult = struct {
         freeNameChanges(allocator, &self.name_changes);
     }
 
-    /// A client joined, left, or logged in or out since the roster last synced; `roster_count` is how many it holds.
-    pub fn hasClientChanges(self: *const UpdateResult, roster_count: usize) bool {
-        return self.windows.len != roster_count or self.name_changes.items.len > 0 or self.closed_windows.items.len > 0;
+    /// A client joined, left, or logged in or out since the caller last looked, when there were `known_count`.
+    pub fn hasClientChanges(self: *const UpdateResult, known_count: usize) bool {
+        return self.windows.len != known_count or self.name_changes.items.len > 0 or self.closed_windows.items.len > 0;
     }
 };
 
@@ -74,6 +74,7 @@ pub const Scout = struct {
     pending_destroyed: std.ArrayList(WindowId),
     /// Handed over by update().
     pending_closed: std.ArrayList(ClosedWindow),
+    /// Handed over by update().
     pending_name_changes: std.ArrayList(NameChange),
     next_logout_order: u64 = 1,
     /// Title-change, minimize and destroy watches per tracked process, so other apps' events never wake us.

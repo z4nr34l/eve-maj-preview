@@ -95,7 +95,7 @@ Releases are signed by ZanReal's signing service, so no Apple certificate or key
 `main` here is upstream's `dev` with the macOS version on top.
 
 - `.github/workflows/sync-upstream.yml` runs every six hours and merges the next upstream release, dev build or `dev` commit, one at a time. Once the tests pass it pushes the merge, and releases the first two for macOS under upstream's version.
-- `.github/workflows/macos-release.yml` builds a tag for both processors, has the app signed and notarized, and publishes it. For a macOS-only fix, tag `main` as `vX.Y.Z-mac.N` after the version it's based on, and run it by hand. If releasing fails, run it again with the same tag.
+- `.github/workflows/macos-release.yml` builds a tag for both processors, has the app signed and notarized, and publishes it. For a macOS-only fix, commit it on top of the release's tag as well as on `main`, which has upstream's unreleased changes too; tag that `vX.Y.Z-mac.N`, and run it by hand. If releasing fails, run it again with the same tag.
 - When a merge conflicts, the sync fails until it's merged by hand: `tools/fork/sync_upstream.sh find`, then `tools/fork/sync_upstream.sh merge <commit> <name>`, and commit what's left to resolve. The changelog is always upstream's, and `.gitattributes` lists the docs that keep this version where both changed.
 
 The workflows need two repository secrets: `ZANREAL_SIGNING_KEY`, which ZanReal issues, and `UPDATE_SIGNING_KEY`, whose public half is in `src/update/signature.zig`. Losing the second means installed copies can't update themselves any more.

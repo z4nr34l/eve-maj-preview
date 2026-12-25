@@ -4,7 +4,7 @@ const clock = @import("../platform/clock.zig");
 const atomic_file = @import("../platform/atomic_file.zig");
 const read_only_file = @import("../platform/read_only_file.zig");
 const monitor_id = @import("../platform/monitor_id.zig");
-const config_mod = @import("../config.zig");
+const config = @import("../config.zig");
 const game_monitors = @import("../layout/game_monitors.zig");
 const schedule = @import("../util/schedule.zig");
 const dated_backup = @import("dated_backup.zig");
@@ -24,7 +24,7 @@ const MAX_FILE_SIZE = 4 * 1024 * 1024;
 /// The tick follow runs on.
 pub const Tick = struct {
     /// The running ones, which know the monitor setup in use.
-    global_settings: *const config_mod.Global,
+    global_settings: *const config.Global,
     start: clock.Ticks,
     interval_ms: u32,
     /// The monitors are looked up only then.
@@ -76,7 +76,7 @@ pub const GameWindow = struct {
     }
 
     fn applyToProfiles(self: *GameWindow, arena: std.mem.Allocator, plan: Plan) !void {
-        const environ_map = config_mod.environMap() orelse return error.EnvironmentNotLoaded;
+        const environ_map = config.environMap() orelse return error.EnvironmentNotLoaded;
         for (try settings_profiles.scanProfiles(arena, self.io, environ_map)) |profile| {
             const is_changed = applyToFile(arena, self.io, profile.path, plan) catch |err| {
                 slog.err("Failed to set the monitor EVE starts on in '{s}': {}", .{ profile.path, err });
@@ -88,7 +88,7 @@ pub const GameWindow = struct {
 };
 
 /// Null when the setup's game monitor isn't connected.
-fn planFor(arena: std.mem.Allocator, setup: *const config_mod.MonitorSetup) !?Plan {
+fn planFor(arena: std.mem.Allocator, setup: *const config.MonitorSetup) !?Plan {
     for (try game_monitors.connected(arena)) |monitor| {
         if (!std.mem.eql(u8, monitor.label, setup.game_monitor)) continue;
         return .{ .adapter = monitor.eve_index, .width = monitor.pixels.width, .height = monitor.pixels.height, .ui_scale_percent = setup.game_ui_scale_percent };

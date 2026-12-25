@@ -64,8 +64,8 @@ const AGE_BUCKET_MS: u64 = 15_000;
 const FALLBACK_REFRESH_HZ: u64 = 60;
 
 comptime {
-    std.debug.assert(config_mod.MapPanel.MAX_BORDER_JUMPS == layout.MAX_BORDER_JUMPS);
-    std.debug.assert(config_mod.MapPanel.MAX_PEERED_SYSTEMS == layout.MAX_PEERED);
+    std.debug.assert(config_mod.MapPanel.max_border_jumps == layout.MAX_BORDER_JUMPS);
+    std.debug.assert(config_mod.MapPanel.max_peered_systems == layout.MAX_PEERED);
 }
 
 /// What the cards sized to their text show this render.
@@ -103,7 +103,7 @@ pub const MapPanelWindow = struct {
     label_font: text.CachedFont = panel_window.UNMADE_FONT,
     /// The systems' names in label_font, each drawn once and blended into every frame after.
     label_sprites: LabelSprites,
-    /// The Painter's mask, made the first frame that has a storm, incursion, sov timer or route, or no background.
+    /// The Painter's mask, made the first frame that has a storm, incursion, sov timer or route, or no background; freed by hide.
     mask: ?pixel_buffer.Mask = null,
     /// For the regions' names beside each region on the map.
     title_font: text.CachedFont = panel_window.UNMADE_FONT,
@@ -178,6 +178,8 @@ pub const MapPanelWindow = struct {
 
     pub fn hide(self: *MapPanelWindow) void {
         self.panel.hide();
+        if (self.mask) |*mask| mask.deinit();
+        self.mask = null;
     }
 
     /// Swaps a normal window for a click-through overlay or back, without an owner yet; the caller deinits the returned old one once the new one shows.
@@ -452,18 +454,27 @@ pub const MapPanelWindow = struct {
         return false;
     }
 
-    /// While a region shown has a sov timer, after listTimers.
+    /// While a region shown has a sov timer, after ensureTimers.
     fn showsTimerCard(self: *const MapPanelWindow) bool {
         return self.state.timer_entry_count > 0;
     }
 
     /// The shown regions' sov timers into timer_entries, none over New Eden; before the areas are measured, as the card shows only with one.
-    fn listTimers(self: *MapPanelWindow, scene: Scene) void {
+    fn ensureTimers(self: *MapPanelWindow, scene: Scene) void {
         const campaigns = if (self.state.is_picking_region) null else scene.shownCampaigns(self.config);
         const shown = campaigns orelse {
             self.state.timer_entry_count = 0;
+            self.state.timers_signature = null;
             return;
         };
+        const stats = scene.stats orelse return;
+        var hasher: std.hash.Wyhash = .init(8);
+        hasher.update(std.mem.asBytes(&stats.fetched_ms));
+        hasher.update(std.mem.asBytes(&stats.campaigns_revision));
+        hasher.update(std.mem.sliceAsBytes(self.state.regions.slice()));
+        const signature = hasher.final();
+        if (self.state.timers_signature == signature) return;
+        self.state.timers_signature = signature;
         self.state.timer_entry_count = timer_list.build(shown, self.state.regions, &self.state.timer_entries).len;
     }
 
@@ -507,14 +518,18 @@ pub const MapPanelWindow = struct {
         return .init(areas, shown, bottom);
     }
 
-    /// While a system is pinned, after listPinned.
+    /// While a system is pinned, after ensurePinned.
     fn showsPinnedCard(self: *const MapPanelWindow) bool {
         return self.state.pinned_entry_count > 0;
     }
 
     /// The pinned systems into pinned_entries; before the areas are measured, as the card shows only with one.
-    fn listPinned(self: *MapPanelWindow) void {
-        self.state.pinned_entry_count = pinned_list.build(self.config.map_panel.pinned_system_ids.items, &self.state.pinned_entries).len;
+    fn ensurePinned(self: *MapPanelWindow) void {
+        const ids = self.config.map_panel.pinned_system_ids.items;
+        const signature = std.hash.Wyhash.hash(9, std.mem.sliceAsBytes(ids));
+        if (self.state.pinned_signature == signature) return;
+        self.state.pinned_signature = signature;
+        self.state.pinned_entry_count = pinned_list.build(ids, &self.state.pinned_entries).len;
     }
 
     /// Where the right column's other cards start: under the Pinned card or the route card, or at its top.
@@ -541,7 +556,7 @@ pub const MapPanelWindow = struct {
     fn listKills(self: *MapPanelWindow, scene: Scene, capacity: usize) usize {
         const kills = scene.kills orelse return 0;
         var count: usize = 0;
-        for (0..kills.count) |index| {
+        for (0..kills.count()) |index| {
             if (count == capacity) break;
             const kill = kills.fromNewest(index);
             if (!self.isOnMap(kill.system)) continue;
@@ -568,7 +583,7 @@ pub const MapPanelWindow = struct {
         }
         const kills = scene.kills orelse return false;
         // Newest first, so the first too old to ripple ends the search.
-        for (0..kills.count) |index| {
+        for (0..kills.count()) |index| {
             const kill = kills.fromNewest(index);
             if (look.rippleAt(now_ms -| kill.seen_ms) == null) break;
             if (self.isOnMap(kill.system)) return true;
@@ -617,7 +632,7 @@ pub const MapPanelWindow = struct {
         self.state.marks.clear();
         for (scene.clients) |*client| {
             if (scout.isGenericCharacterName(client.character_name)) continue;
-            const system = universe.findSystem(client.system_name) orelse continue;
+            const system = client.system orelse continue;
             const is_added = self.state.marks.add(.{
                 .system = system,
                 .source_window = client.window,
@@ -639,7 +654,7 @@ pub const MapPanelWindow = struct {
         if (!self.state.regions.contains(region)) self.state.showRegions(.one(region));
     }
 
-    fn computeRenderSignature(self: *const MapPanelWindow, scene: Scene, now_ms: u64, intel_entries: []const history.Entry) u64 {
+    fn computeRenderSignature(self: *const MapPanelWindow, scene: Scene, now_ms: u64) u64 {
         var hasher: std.hash.Wyhash = .init(0);
         hasher.update(std.mem.asBytes(&self.layoutSignature()));
         panel_look.hashSettings(&hasher, self.config.map_panel);
@@ -676,16 +691,27 @@ pub const MapPanelWindow = struct {
         }
         if (scene.kills) |kills| {
             // Newest first, so the first too old to ripple ends the search.
-            for (0..kills.count) |index| {
+            for (0..kills.count()) |index| {
                 const kill = kills.fromNewest(index);
                 const ripple = look.rippleAt(now_ms -| kill.seen_ms) orelse break;
                 if (self.isOnMap(kill.system)) hashRipple(&hasher, ripple, halo_scale);
             }
         }
-        if (self.intel_history) |intel_history| history_rows.hashIntel(&hasher, intel_history, intel_entries, &self.config.intel_panel, &self.config.notifications);
+        if (self.intel_history) |intel_history| self.hashIntel(&hasher, intel_history);
         const age_bucket = now_ms / AGE_BUCKET_MS;
         hasher.update(std.mem.asBytes(&age_bucket));
         return hasher.final();
+    }
+
+    /// What the Intel card depends on.
+    fn hashIntel(self: *const MapPanelWindow, hasher: *std.hash.Wyhash, intel_history: *const history.NotificationHistory) void {
+        const intel_settings = &self.config.intel_panel;
+        hasher.update(std.mem.asBytes(&intel_history.revision));
+        panel_look.hashSettings(hasher, intel_settings.*);
+        if (!self.isIntelInside()) return;
+        const now: ?clock.Ticks = if (intel_settings.show_timestamp) .now() else null;
+        var index: usize = 0;
+        while (intel_history.entryFromNewest(index)) |entry| : (index += 1) history_rows.hashEntry(hasher, entry, &self.config.notifications, now);
     }
 
     /// What `layout` depends on.
@@ -856,7 +882,7 @@ pub const MapPanelWindow = struct {
     }
 
     /// The cards, bars and controls over the map, once this render has measured them; `buffer` holds what's returned.
-    fn coveredBoxes(self: *const MapPanelWindow, painter: *const paint.Painter, writer: *Writer, scene: Scene, fonts: ?MapFonts, buffer: *[layout.MAX_COVERED]Rect) []const Rect {
+    fn coveredBoxes(self: *const MapPanelWindow, painter: *const paint.Painter, writer: *Writer, prepared: *const paint.Prepared, fonts: ?MapFonts, buffer: *[layout.MAX_COVERED]Rect) []const Rect {
         const chrome = &self.state.chrome;
         const areas = painter.areas;
         const fixed = [_]Rect{ chrome.title, chrome.metric_bar, chrome.span_bar, chrome.toggle_bar, areas.search_box, areas.mapControlBox(.always_on_top), areas.zoomStack() };
@@ -885,7 +911,7 @@ pub const MapPanelWindow = struct {
             count += 1;
         }
         const loaded = fonts orelse return buffer[0..count];
-        if (painter.legendCard(writer, scene, loaded.chrome)) |card| {
+        if (painter.legendCard(writer, prepared, loaded.chrome)) |card| {
             buffer[count] = card;
             count += 1;
         }
@@ -947,15 +973,15 @@ pub const MapPanelWindow = struct {
 
         self.updateMarks(scene);
         self.followActive();
-        self.listTimers(scene);
-        self.listPinned();
+        self.ensureTimers(scene);
+        self.ensurePinned();
         self.state.route_count = if (scene.destinations.routes) |*routes| routes.count else 0;
         const now_ms = clock.Ticks.now().ms;
-        var entry_buffer: [history.CAPACITY]history.Entry = undefined;
-        const intel_entries = self.intelEntries(&entry_buffer);
-        const signature = self.computeRenderSignature(scene, now_ms, intel_entries);
+        const signature = self.computeRenderSignature(scene, now_ms);
         if (self.panel.isUnchanged(signature)) return;
 
+        var entry_buffer: [history.CAPACITY]history.Entry = undefined;
+        const intel_entries = self.intelEntries(&entry_buffer);
         self.last_frame_us = clock.microsecondsNow();
         const client_size = self.drawnSize();
         const panel_width: i32 = @max(1, client_size.width);
@@ -981,13 +1007,14 @@ pub const MapPanelWindow = struct {
             .label_sprites = &self.label_sprites,
             .mask = &self.mask,
         };
+        const prepared = painter.prepare(scene);
         const title = paint.titleText(&self.state);
         if (fonts) |loaded| self.state.chrome = measureChrome(&writer, loaded, areas, .{
             .title = title.slice(),
             .metric = map_settings.metric,
             .has_span_room = self.hasEveStars() and map_settings.live_stats,
             .shows_spans = self.showsSpans(),
-            .legend_width = painter.legendCardWidth(&writer, scene, loaded.chrome),
+            .legend_width = prepared.legendCardWidth(&writer, loaded.chrome),
         });
         self.state.route_card = if (fonts) |loaded| self.placeRouteCard(areas, loaded) else null;
         self.state.pinned_card = if (fonts) |loaded| self.placePinnedCard(areas, loaded) else null;
@@ -995,13 +1022,13 @@ pub const MapPanelWindow = struct {
         self.state.wormhole_card = if (fonts) |loaded| self.placeWormholeCard(&writer, areas, loaded, scene) else null;
         self.state.timer_card = if (fonts) |loaded| self.placeTimerCard(areas, loaded) else null;
         var covered_buffer: [layout.MAX_COVERED]Rect = undefined;
-        const covered = if (is_map_only) &.{} else self.coveredBoxes(&painter, &writer, scene, fonts, &covered_buffer);
+        const covered = if (is_map_only) &.{} else self.coveredBoxes(&painter, &writer, &prepared, fonts, &covered_buffer);
         if (self.revealPing(areas, covered, now_ms)) {
             self.ensureLayout(areas);
             self.ensurePortals(scene);
         }
         self.ensureLabels(&writer, areas, fonts, covered, scene.shownCampaigns(self.config));
-        painter.draw(self.panel.panelAllocator(), bitmap, &writer, scene, fonts, intel_entries, now_ms, .{ .popup = &self.state.popup, .search_stops = &self.state.search_stops });
+        painter.draw(self.panel.panelAllocator(), bitmap, &writer, scene, &prepared, fonts, intel_entries, now_ms, .{ .popup = &self.state.popup, .search_stops = &self.state.search_stops });
         if (!is_map_only) self.drawFrame(bitmap, &writer);
 
         self.panel.present(map_settings.opacity, signature);
@@ -1050,7 +1077,7 @@ fn initPanel(context: panel_host.Context, class_name: [*:0]const u8, is_click_th
     const rect = panel_lifecycle.windowRect(map_settings);
     if (!is_click_through) {
         var panel: PanelWindow = try .initNative(context.allocator, context.instance, class_name, "EVE Map", rect, map_settings.always_on_top);
-        panel.setMinimumSize(config_mod.MapPanel.MIN_WIDTH, config_mod.MapPanel.MIN_HEIGHT);
+        panel.setMinimumSize(config_mod.MapPanel.min_width, config_mod.MapPanel.min_height);
         return panel;
     }
     const place = overlayPlace(rect.topLeft());
@@ -1110,7 +1137,7 @@ fn layOutTabs(comptime Tab: type, comptime name_of: fn (Tab) []const u8, writer:
 }
 
 fn regionFromSettings(region_id: u32) RegionIndex {
-    return universe.findRegionById(region_id) orelse universe.findRegionById(config_mod.MapPanel.DEFAULT_REGION_ID) orelse .fromInt(0);
+    return universe.findRegionById(region_id) orelse universe.findRegionById(config_mod.MapPanel.default_region_id) orelse .fromInt(0);
 }
 
 /// A saved region the map no longer has is left out, and a lost first one becomes The Forge.
@@ -1148,7 +1175,7 @@ fn regionIds(regions: *const Regions) [layout.MAX_REGIONS]u32 {
     return ids;
 }
 
-/// One refresh of the screen `panel` is on, or of FALLBACK_REFRESH_HZ where that can't be read.
+/// In microseconds: one refresh of the screen `panel` is on, or of FALLBACK_REFRESH_HZ where that can't be read.
 fn frameIntervalOf(panel: *const PanelWindow) u64 {
     const refresh_hz: u64 = panel.refreshHz() orelse FALLBACK_REFRESH_HZ;
     return std.time.us_per_s / refresh_hz;

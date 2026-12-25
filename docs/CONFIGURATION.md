@@ -50,7 +50,7 @@ Profile file names: `<name>.json` with no path separators or `:*?"<>|`, not star
 - `formatVersion` below 8 migrates on load: `thumbnail.notifications` splits, its `position`/`offset_x`/`offset_y`/`font_name`/`font_size`/`font_weight`/`bg_color` going to `thumbnail.alertText` and the rest to `notifications`; `combat`'s, `mining`'s, `bounty`'s, `resources`' and `ping`'s text settings move to `thumbnail.combatText`, `miningText`, `bountyText`, `resourcesText` and `pingText`, `enabled` becoming `shown`; `mapPanel.intelShrinkSec`/`intelShowClear` move to `intel.shrinkSec`/`showClear`, and `historyPanel`'s `fontName`/`fontSize`/`fontWeight`/`showTimestamp`/`mergeEnabled`/`mergeWindowSec` are copied into `intelPanel`; a key already in its new section wins.
 - `formatVersion` below 9 migrates on load: the snake_case keys of `thumbnail`'s rate and alert texts, `combat`, `mining`, `bounty`, `resources`, `ping`, `travel`, `notifications`, `chatAlerts` and `windowFilters` become camelCase (`type_configs` becomes `typeConfigs`), and `m3RateUnit`, `iskRateUnit`, `thresholdMode` and a chat alert's `kind` are capitalized (`minute` becomes `Minute`).
 - `formatVersion` below 10 migrates on load: the `position`, `offsetX`, `offsetY`, `fontName`, `fontSize`, `fontWeight` and `bgColor` of `thumbnail`'s alert, mining, bounty, resources and ping texts move into their `style`; `combatText`'s `incoming`- and `outgoing`-prefixed keys move into `incoming` and `outgoing` without the prefix, their style keys into `style`, and `showIncoming`/`showOutgoing` become their `shown`.
-- `formatVersion` below 11 migrates on load: `thumbnail`'s `characterName`-, `systemName`-, `quickGroupBadge`- and `sessionTimer`-prefixed keys move into `characterNameText`, `systemNameText`, `quickGroupBadgeText` and `sessionTimerText` without the prefix, their style keys into `style`; `showCharacterName` and the like become `shown`, `useUniqueCharacterNameColors`/`useUniqueSystemColors` become `usesUniqueColors`, and `showSystemConnections`/`systemConnectionJumps`/`systemConnectionMapWidth`/`systemConnectionMapHeight`/`showSystemConnectionIntel` become `systemNameText`'s `showConnections`/`connectionJumps`/`connectionMapWidth`/`connectionMapHeight`/`showConnectionIntel`.
+- `formatVersion` below 11 migrates on load: `thumbnail`'s `characterName`-, `systemName`-, `quickGroupBadge`- and `sessionTimer`-prefixed keys move into `characterNameText`, `systemNameText`, `quickGroupBadgeText` and `sessionTimerText` without the prefix, their style keys into `style`; `showCharacterName` and the like become `shown`, and `useUniqueCharacterNameColors`/`useUniqueSystemColors` become `usesUniqueColors`.
 - A profile with `thumbnailSpaces` but no `display.placementMode` gets `ThumbnailSpaces` if any space is enabled.
 
 ## Value formats
@@ -159,19 +159,14 @@ The character's name, or its `characters[].displayName`.
 
 ### thumbnail.systemNameText
 
-The character's system (needs chatlog monitoring), or a small gate map of it.
+The character's system (needs chatlog monitoring).
 
 | Key | Type | Default | Range | Notes |
 |---|---|---|---|---|
 | `shown` | bool | `false` | | |
 | `color` | colour | `0x00FFFFFF` | | |
 | `usesUniqueColors` | bool | `false` | | Generated colour for systems without a `systemColors` entry. |
-| `style` | text style | `BottomLeft` | | Also the gate map's place and font. |
-| `showConnections` | bool | `false` | | Replaces the name with a small gate map of the system and its neighbours; systems off the gate map (wormholes) keep the name. |
-| `connectionJumps` | int | `1` | 1–3 | Gates out from the system; stops at the region's edge. |
-| `connectionMapWidth` | int | `180` | 80–3840 | |
-| `connectionMapHeight` | int | `140` | 60–2160 | Names that don't fit are left out. |
-| `showConnectionIntel` | bool | `true` | | Circle systems named in intel channels, as the map does. Needs a `chatAlerts` intel rule. |
+| `style` | text style | `BottomLeft` | | |
 
 ### thumbnail.quickGroupBadgeText
 
@@ -387,7 +382,7 @@ The Client List (`viewMode: ClientList` or `ThumbnailsAndList`): one row per cli
 | Key | Type | Default | Range / values | Notes |
 |---|---|---|---|---|
 | `x`, `y` | int | `10`, `10` | screen | Saved when dragged while `rememberPosition` is on. One that leaves less than a 50 px square of the panel on every monitor is shown on the nearest monitor instead and stays saved, so it goes back once that monitor is. |
-| `order` | enum | `ConfiguredCharacters` | `ConfiguredCharacters` `Tracked` `Alphabetical` | Also set from the header's ⋯ menu. |
+| `order` | enum | `ConfiguredCharacters` | `ConfiguredCharacters` `Tracked` `Alphabetical` | Custom, Found and A–Z. `ConfiguredCharacters` is `characters` order, with login screens last. Also set from the header's ⋯ menu. |
 | `collapsed` | bool | `false` | | Folded to its header, by its chevron or a double-click; the header then shows the active client and any alerts. |
 | `groupBySystem` | bool | `false` | | Rows under a heading per system, systems in the order of their first row. Also set from the header's ⋯ menu. |
 | `lockPosition` | bool | `false` | | The header no longer drags the list. Also set from the header's ⋯ menu. |
@@ -529,7 +524,7 @@ The Intel Panel lists every report that names a system in a channel an intel rul
 
 ### intel
 
-How chat intel marks systems, on the map (`mapPanel.showIntel`) and on the thumbnails' connection maps (`thumbnail.systemNameText.showConnectionIntel`).
+How chat intel marks systems on the map (`mapPanel.showIntel`).
 
 | Key | Type | Default | Range | Notes |
 |---|---|---|---|---|
@@ -824,7 +819,7 @@ Groups sharing a `forwardKey` (or `backwardKey`) cycle as one list in group orde
 
 ### characters
 
-Matched by exact `name`. Positions are saved automatically on drag.
+Matched by exact `name`. Each character is added as its client logs in, or when a profile without it is switched to. Their order is the Client List's Custom order, also followed by the cycle-all-clients hotkeys and by thumbnail spaces whose `order` is `Characters`. Positions are saved automatically on drag.
 
 | Key | Type | Default | Notes |
 |---|---|---|---|

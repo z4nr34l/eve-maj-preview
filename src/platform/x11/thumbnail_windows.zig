@@ -28,13 +28,15 @@ const Size = geometry.Size;
 const WindowId = window_id.WindowId;
 const slog = log.Scoped("thumbnail_windows");
 
+pub const DRAWS_WHILE_HIDDEN = false;
+
 const Geometry = struct { x: i32, y: i32, width: i32, height: i32 };
 
 pub const Pair = struct {
     picture: xlib.Window,
     overlay: ArgbWindow,
 
-    pub fn create(allocator: std.mem.Allocator, options: CreateOptions) !Pair {
+    pub fn init(allocator: std.mem.Allocator, options: CreateOptions) !Pair {
         const connection = try currentConnection();
         const title = try allocator.dupeSentinel(u8, options.title orelse "", 0);
         defer allocator.free(title);
@@ -54,7 +56,7 @@ pub const Pair = struct {
         return pair;
     }
 
-    pub fn destroy(self: *Pair) void {
+    pub fn deinit(self: *Pair) void {
         const connection = connection_mod.current() orelse return;
         ceiling.forget(connection, self.picture);
         ceiling.forget(connection, self.overlay.window);
@@ -198,7 +200,7 @@ pub const Pair = struct {
     }
 };
 
-/// Applies each move at once, as X sends every request together when the event loop flushes anyway.
+/// Applies each change at once, as X sends every request together when the event loop flushes anyway.
 pub const Batch = struct {
     pub fn begin(pair_count: usize) ?Batch {
         if (pair_count == 0) return null;
@@ -216,6 +218,12 @@ pub const Batch = struct {
         const connection = connection_mod.current() orelse return false;
         _ = xlib.XRaiseWindow(connection.display, pair.picture);
         _ = xlib.XRaiseWindow(connection.display, pair.overlay.window);
+        return true;
+    }
+
+    pub fn show(self: *Batch, pair: *const Pair) bool {
+        _ = self;
+        pair.show(true);
         return true;
     }
 
@@ -250,8 +258,8 @@ pub fn handleNativeEvent(event: NativeEvent) void {
 
 pub fn sourceOf(window: OwnWindow) ?WindowId {
     const connection = connection_mod.current() orelse return null;
-    const property = connection.property(window.toInt(), connection.atoms.source_window, xlib.XA_WINDOW) orelse return null;
-    defer property.free();
+    var property = connection.property(window.toInt(), connection.atoms.source_window, xlib.XA_WINDOW) orelse return null;
+    defer property.deinit();
     const values = property.longs();
     if (values.len == 0) return null;
     return .fromInt(values[0]);

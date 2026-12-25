@@ -104,8 +104,8 @@ catch-fallback platform/windows/win32.zig std.mem.printSentinel(  # win32.zig do
 message-quote hotkeys/windows/hook_bindings.zig slog.err("Failed to install low-level {s} hook: error {d}"  # name is the fixed word "keyboard" or "mouse", read as an adjective, never user text
 message-quote panels/panel_lifecycle.zig slog.err("Failed to create the {s} window: {}"  # name is a fixed panel name like "Map Panel", never user text
 message-quote panels/panel_lifecycle.zig slog.err("Failed to link the {s} window to its panel: {}"  # name is a fixed panel name like "Map Panel", never user text
-message-quote panels/history_window.zig slog.err("Failed to create {s} window: the panel wasn't started"  # Content.NAME is a fixed panel name, never user text
-message-quote panels/history_window.zig slog.err("Failed to redraw {s} window: {}"  # Content.NAME is a fixed panel name, never user text
+message-quote panels/history_window.zig slog.err("Failed to create {s} window: the panel wasn't started"  # Content.name is a fixed panel name, never user text
+message-quote panels/history_window.zig slog.err("Failed to redraw {s} window: {}"  # Content.name is a fixed panel name, never user text
 
 # §6 receivers that change state the struct owns in a way the check can't see (an aliased capture, a slot or client passed in, an iterator).
 receiver activity/runtime.zig fn reconcile(  # writes the tracker slot it's handed, a field of self
@@ -127,6 +127,7 @@ receiver performance/cpu_priority.zig pub fn restoreAll(  # writes each process'
 receiver platform/linux/process_usage.zig pub fn read(  # matches Windows' VideoMemory.read, which reuses its buffer
 receiver platform/windows/live_preview.zig pub fn resize(self: *LivePreview  # shares X11's mutating signature
 receiver platform/x11/thumbnail_windows.zig pub fn place(  # matches the Windows batch, which advances its HDWP
+receiver platform/x11/thumbnail_windows.zig pub fn show(self: *Batch  # matches the Windows batch, which advances its HDWP
 receiver platform/x11/thumbnail_windows.zig pub fn raise(  # matches the Windows batch, which advances its HDWP
 receiver platform/windows/folder_watch.zig pub fn hasChanged(  # matches the Linux watch, which reads its events
 receiver platform/windows/folder_watch.zig pub fn rearm(  # matches the Linux watch, which clears its change

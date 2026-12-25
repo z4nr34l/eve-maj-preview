@@ -8,6 +8,7 @@ const config = @import("config.zig");
 const scout_mod = @import("clients/scout.zig");
 const roster_mod = @import("clients/roster.zig");
 const auto_colors_mod = @import("clients/auto_colors.zig");
+const character_list = @import("clients/character_list.zig");
 const exclusions_mod = @import("clients/exclusions.zig");
 const auto_move_mod = @import("clients/auto_move.zig");
 const actions = @import("clients/actions.zig");
@@ -106,7 +107,7 @@ pub const Persistent = struct {
     /// So a client still loading through a profile switch is still corrected.
     auto_move: auto_move_mod.Verifier,
     notifications: center.NotificationCenter = .{},
-    /// The pins and reports the Map Panel, Intel Panel and thumbnails show.
+    /// The pins and reports the Map Panel and Intel Panel show.
     intel: intel_mod.Intel = .{},
     /// List `notifications`' history and `intel`'s reports, and draw the map.
     panels: panels_mod.Panels,
@@ -441,7 +442,7 @@ pub const App = struct {
         const has_client_changes = scout_result.hasClientChanges(self.persistent.roster.clients.items.len);
         if (has_client_changes) self.last_wake = tick_start;
         self.discoverWindows(&scout_result);
-        self.updateThumbnails(&scout_result, tick_start);
+        self.updateThumbnails(&scout_result);
         if (should_force_scan) {
             const are_monitors_changing = monitor_setups.follow(self);
             if (self.rebuilt.thumbnail_set) |thumbnail_set| {
@@ -507,12 +508,11 @@ pub const App = struct {
     }
 
     /// After discoverWindows; the thumbnails, the open dialog, the client list and auto-minimize.
-    fn updateThumbnails(self: *App, scout_result: *const scout_mod.UpdateResult, tick_start: clock.Ticks) void {
+    fn updateThumbnails(self: *App, scout_result: *const scout_mod.UpdateResult) void {
         self.persistent.roster.expireAlerts(.now());
         const dragged = if (self.rebuilt.thumbnail_set) |thumbnail_set| thumbnail_set.draggedSource() else null;
         self.persistent.roster.refreshMinimized(dragged);
         if (self.rebuilt.thumbnail_set) |thumbnail_set| {
-            thumbnail_set.updateConnections(&self.persistent.intel.pins, tick_start.ms);
             thumbnail_set.update(scout_result.windows, scout_result.closed_windows.items, scout_result.name_changes.items);
             thumbnail_set.checkHover();
         }
@@ -577,7 +577,7 @@ pub const App = struct {
         self.persistent.panels.sync(self.panelContext());
     }
 
-    /// Last before publishing, since the trackers read the interval this tick ran at.
+    /// Last in the tick, since the trackers read the interval this tick ran at.
     fn scheduleNextTick(self: *App, window_count: usize) void {
         const wanted_interval = self.tickIntervalFor(window_count);
         if (wanted_interval == self.tick_interval_ms) return;
@@ -674,6 +674,7 @@ pub const App = struct {
     /// Mirrors `windows` into the roster, and takes the foreground window as its active one.
     pub fn syncRoster(self: *App, windows: []const scout_mod.EveWindow) void {
         self.persistent.roster.sync(windows);
+        character_list.addTo(&self.store, self.persistent.roster.clients.items, .newly_named);
         self.persistent.roster.refreshConfig(&self.store.live, &self.persistent.auto_colors, .stale);
         self.persistent.roster.setActive(.foreground());
     }
@@ -817,6 +818,8 @@ pub const App = struct {
         if (profile_changed) self.persistent.auto_minimizer.reset();
         try restart.run(self, new_store, null);
 
+        // The clients already running logged in under another profile.
+        character_list.addTo(&self.store, self.persistent.roster.clients.items, .running);
         if (profile_changed) {
             self.notifier().notifyAll(.{ .notification_type = .profile_switch, .target = config.profileDisplayName(self.store.live.profile_name) });
             self.persistent.auto_move.moveAllFor(.profile_switch, &self.store.live, &self.global_settings, self.scout.eveWindows());

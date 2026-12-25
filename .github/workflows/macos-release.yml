@@ -1,7 +1,7 @@
 name: macOS release
 
 # Builds, signs and publishes the macOS app for a tag. sync-upstream.yml runs it for upstream's versions.
-# For a macOS-only fix, tag main as vX.Y.Z-mac.N, after the version it's based on, and run this by hand with that tag.
+# For a macOS-only fix, tag it vX.Y.Z-mac.N on top of the release it fixes, and run this by hand with that tag.
 on:
   workflow_call:
     inputs:

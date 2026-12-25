@@ -19,7 +19,7 @@ const Window = window_mod.Window;
 
 const NEW_FILTER_NAME = "New Filter";
 
-/// One window's, reset as each opens.
+/// Reset each time the window opens.
 pub const State = struct {
     selected: selection.Selection = .{},
     /// The Window Filters switch isn't saved; it starts on whenever the profile has filters.
@@ -45,7 +45,7 @@ pub fn show(window: *Window, context: *ui.Frame) !void {
 
 /// The built-in EVE filter is the profile default and isn't editable here, so it's left out of the roster.
 fn isBuiltIn(filter: *const config.WindowFilter) bool {
-    return std.mem.eql(u8, filter.name, config.WindowFilter.DEFAULT.name);
+    return std.mem.eql(u8, filter.name, config.WindowFilter.default.name);
 }
 
 fn filterList(window: *Window, context: *ui.Frame, profile: ProfileRef) !void {

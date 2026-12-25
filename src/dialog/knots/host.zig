@@ -121,6 +121,8 @@ pub const Host = struct {
     is_update_requested: bool = false,
     /// The ThumbnailSet.placementHash the open window was last redrawn for.
     thumbnail_placement_hash: u64 = 0,
+    /// How many clients ran when the open window was last redrawn for them.
+    client_count: usize = 0,
 
     /// The page openAt asked for since the last call, for form to show.
     pub fn takeRequestedPage(self: *Host) ?SettingsPage {
@@ -257,13 +259,14 @@ pub const Host = struct {
         };
     }
 
-    /// Redraws the open window once clients log in, out or close, or thumbnails move, which the Characters and Placement tabs show, or once a name lookup or a pass over the copy rules ends.
+    /// Redraws the open window once clients start, log in, out or close, or thumbnails move, which the Characters and Placement tabs show, or once a name lookup or a pass over the copy rules ends.
     pub fn followTick(self: *Host, scout_result: *const scout.UpdateResult) void {
         const window = self.window orelse return;
         if (copy_rules.takeNews(window)) self.redraw();
-        const has_login_changes = scout_result.name_changes.items.len > 0 or scout_result.closed_windows.items.len > 0;
+        const has_client_changes = scout_result.hasClientChanges(self.client_count);
         const placement_hash = if (self.session.thumbnailSet()) |thumbnail_set| thumbnail_set.placementHash() else self.thumbnail_placement_hash;
-        if (!has_login_changes and placement_hash == self.thumbnail_placement_hash) return;
+        if (!has_client_changes and placement_hash == self.thumbnail_placement_hash) return;
+        self.client_count = scout_result.windows.len;
         self.thumbnail_placement_hash = placement_hash;
         self.redraw();
     }

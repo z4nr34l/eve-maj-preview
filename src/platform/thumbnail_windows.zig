@@ -1,4 +1,4 @@
-//! The two windows that show one client, the live preview's and the text overlay's above it, and the moves that place many at once.
+//! The two windows that show one client, the live preview's and the text overlay's above it, and the batches that move or show many at once.
 const std = @import("std");
 const builtin = @import("builtin");
 const live_preview = @import("live_preview.zig");
@@ -25,6 +25,9 @@ const impl = switch (builtin.target.os.tag) {
     .macos => @import("macos/thumbnail_windows.zig"),
     else => @compileError("Unsupported OS"),
 };
+
+/// False on X11, which drops what's drawn to a hidden window.
+pub const DRAWS_WHILE_HIDDEN = impl.DRAWS_WHILE_HIDDEN;
 
 /// What happens on any pair's windows, which input handling above thumbnail/ decides.
 pub const Handler = struct {
@@ -59,12 +62,12 @@ pub const Pair = struct {
     impl: impl.Pair,
 
     /// Both hidden until shown.
-    pub fn create(allocator: std.mem.Allocator, options: CreateOptions) !Pair {
-        return .{ .impl = try .create(allocator, options) };
+    pub fn init(allocator: std.mem.Allocator, options: CreateOptions) !Pair {
+        return .{ .impl = try .init(allocator, options) };
     }
 
-    pub fn destroy(self: *Pair) void {
-        self.impl.destroy();
+    pub fn deinit(self: *Pair) void {
+        self.impl.deinit();
     }
 
     /// A live preview's destination.
@@ -176,7 +179,7 @@ pub const Pair = struct {
     }
 };
 
-/// Moves applied together, so a group of thumbnails moves without drifting apart.
+/// Changes applied together, so a group of thumbnails moves or appears as one.
 pub const Batch = struct {
     impl: impl.Batch,
 
@@ -193,6 +196,11 @@ pub const Batch = struct {
     /// To the top of the topmost band, picture first, so the overlay stays above it; false once the batch has failed.
     pub fn raise(self: *Batch, pair: *const Pair) bool {
         return self.impl.raise(&pair.impl);
+    }
+
+    /// Shows both windows at the top of the topmost band, the overlay above the picture; false once the batch has failed.
+    pub fn show(self: *Batch, pair: *const Pair) bool {
+        return self.impl.show(&pair.impl);
     }
 
     /// Applies what's queued.

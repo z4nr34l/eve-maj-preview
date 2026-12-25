@@ -33,8 +33,8 @@ const ThumbnailSize = struct {
     height: i32 = (Thumbnail{}).height,
 
     pub const ranges = .{
-        .width = Thumbnail.WIDTH,
-        .height = Thumbnail.HEIGHT,
+        .width = Thumbnail.width_range,
+        .height = Thumbnail.height_range,
     };
 
     pub fn validate(self: *ThumbnailSize) void {
