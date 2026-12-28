@@ -100,8 +100,8 @@ fn roster(window: *Window, context: *ui.Frame, profile: ProfileRef) !void {
     }
 
     if (window.widgets.reorderFinish(context, GROUP_ROW_KEY, groups.len)) |moved| {
-        profile.move("hotkey_groups", moved.from, moved.before);
-        window.kept.hotkey_groups.selected.afterMove(moved.from, moved.before);
+        profile.move("hotkey_groups", moved.from_index, moved.before_index);
+        window.kept.hotkey_groups.selected.afterMove(moved.from_index, moved.before_index);
     }
 }
 
@@ -184,15 +184,15 @@ fn carryToHolders(profile: ProfileRef, old_name: []const u8, new_name: ?[]const 
     inline for (.{ "thumbnail_spaces", "copy_rules" }) |list| {
         for (0..@field(profile.target, list).items.len) |index| {
             const holder = profile.item(list, index);
-            const at = holder.target.groupIndex(old_name) orelse continue;
+            const group_index = holder.target.groupIndex(old_name) orelse continue;
             const renamed = new_name orelse {
-                holder.remove("groups", at);
+                holder.remove("groups", group_index);
                 continue;
             };
             if (holder.target.groupIndex(renamed) != null) {
-                holder.remove("groups", at);
+                holder.remove("groups", group_index);
             } else {
-                holder.setStringAt("groups", at, renamed);
+                holder.setStringAt("groups", group_index, renamed);
             }
         }
     }
@@ -216,7 +216,7 @@ fn members(window: *Window, context: *ui.Frame, group: GroupRef) !void {
     }
     try list.close(context);
     if (removed_index) |member_index| group.remove("characters", member_index);
-    if (window.widgets.reorderFinish(context, MEMBER_ROW_KEY, names.len)) |moved| group.move("characters", moved.from, moved.before);
+    if (window.widgets.reorderFinish(context, MEMBER_ROW_KEY, names.len)) |moved| group.move("characters", moved.from_index, moved.before_index);
 }
 
 fn addMemberRow(window: *Window, context: *ui.Frame, group: GroupRef) !void {

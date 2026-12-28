@@ -229,16 +229,10 @@ fn roster(window: *Window, context: *ui.Frame, profile: ProfileRef) !void {
     const is_full = items.len >= spaces.MAX_SPACES;
     const action = try list.close(context, .{ .add_label = "Add Space", .is_add_disabled = is_full });
 
-    if (window.widgets.reorderFinish(context, SPACE_ROW_KEY, items.len)) |moved| profile.move("thumbnail_spaces", moved.from, @max(moved.before, fixed_count));
+    if (window.widgets.reorderFinish(context, SPACE_ROW_KEY, items.len)) |moved| profile.move("thumbnail_spaces", moved.from_index, @max(moved.before_index, fixed_count));
     if (action == .add) {
         if (profile.append("thumbnail_spaces", .{ .name = lang.text("New Space") })) |added| window.kept.placement.selected_id = added.get("id");
     }
-}
-
-fn spaceName(window: *Window, context: *ui.Frame, space: *const config.ThumbnailSpace, index: usize) ![]const u8 {
-    if (space.specialName()) |special| return lang.text(special);
-    const name = try window.bind.liveText(context, window.session.profile().item("thumbnail_spaces", index), "name");
-    return if (name.len > 0) name else lang.text("Unnamed Space");
 }
 
 fn isBuiltIn(space: *const config.ThumbnailSpace) bool {
@@ -246,8 +240,13 @@ fn isBuiltIn(space: *const config.ThumbnailSpace) bool {
 }
 
 fn shownName(space: *const config.ThumbnailSpace) []const u8 {
+    return shownNameWith(space, space.name);
+}
+
+/// shownName with `own_name` for the space's name, e.g. as typed so far.
+fn shownNameWith(space: *const config.ThumbnailSpace, own_name: []const u8) []const u8 {
     if (space.specialName()) |special| return lang.text(special);
-    return if (space.name.len > 0) space.name else lang.text("Unnamed Space");
+    return if (own_name.len > 0) own_name else lang.text("Unnamed Space");
 }
 
 /// `lifted_style` while it's being dragged, otherwise the roster's own.
@@ -262,7 +261,7 @@ fn spaceRow(window: *Window, context: *ui.Frame, items: []const config.Thumbnail
         .opacity = if (space.enabled) @as(f32, 1) else DISABLED_SPACE_ALPHA,
     });
     try context.e(Rect{ .key = ui.Key.str("knots.space.dot").indexed(index), .style = dot_style });
-    const name = try spaceName(window, context, space, index);
+    const name = shownNameWith(space, try window.bind.liveText(context, window.session.profile().item("thumbnail_spaces", index), "name"));
     window.search.captureText(name);
     var badge: roster_mod.Badge = .{};
     if (!space.enabled) {
@@ -369,7 +368,7 @@ fn detail(window: *Window, context: *ui.Frame, profile: ProfileRef, index: usize
     try settings.close(context);
 }
 
-/// Moot while its built-in space places everyone, so then shown only if on, to switch off.
+/// Whether to show `space`'s switch for taking these characters: not while their built-in space holds them, unless it's on.
 fn showsTake(items: []const config.ThumbnailSpace, space: *const config.ThumbnailSpace, kind: Destination) bool {
     if (kind.isTakenBy(space)) return true;
     const winner = kind.spaceIn(items) orelse return true;
@@ -440,8 +439,7 @@ fn regionMap(window: *Window, context: *ui.Frame, items: []const config.Thumbnai
     var selected = initial_selected;
     if (regionUnderMouse(&map, ui_state, items, selected)) |index| {
         ui_state.requestCursor(.pointer);
-        const is_new = if (selected) |selected_index| index != selected_index else true;
-        if (ui_state.leftClicked(map.key.hash(), .within) and is_new) {
+        if (ui_state.leftClicked(map.key.hash(), .within) and selected != index) {
             window.kept.placement.selected_id = items[index].id;
             selected = index;
             context.requestRedraw();
@@ -452,7 +450,7 @@ fn regionMap(window: *Window, context: *ui.Frame, items: []const config.Thumbnai
     for (0..items.len + 1) |pass| {
         // The selected space is drawn on the last pass, over the others.
         const index = if (pass < items.len) pass else selected orelse break;
-        const is_selected = if (selected) |selected_index| index == selected_index else false;
+        const is_selected = selected == index;
         if (pass < items.len and is_selected) continue;
         const box = regionBox(&map, &items[index]) orelse continue;
         var fill_color = dotColor(context, items[index].id).value;
@@ -528,7 +526,7 @@ fn regionUnderMouse(map: *const ScreenMap, ui_state: *ui.UI, items: []const conf
     var index = items.len;
     while (index > 0) {
         index -= 1;
-        if (selected) |selected_index| if (index == selected_index) continue;
+        if (selected == index) continue;
         if (regionBox(map, &items[index])) |box| if (screen_math.contains(box, point)) return index;
     }
     return null;

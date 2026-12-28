@@ -11,7 +11,7 @@ const scout = @import("../clients/scout.zig");
 const exclusions_mod = @import("../clients/exclusions.zig");
 const roster_mod = @import("../clients/roster.zig");
 const auto_colors_mod = @import("../clients/auto_colors.zig");
-const drag_overlays_mod = @import("../drag/overlays.zig");
+const overlays = @import("../drag/overlays.zig");
 const spaces = @import("../layout/spaces.zig");
 const placement = @import("../layout/placement.zig");
 const monitors = @import("../layout/monitors.zig");
@@ -23,7 +23,6 @@ const renderer_mod = @import("renderer.zig");
 const look = @import("look.zig");
 const log = @import("../log.zig");
 
-const AutoColorStore = auto_colors_mod.AutoColorStore;
 const OwnWindow = window_id.OwnWindow;
 const Roster = roster_mod.Roster;
 const slog = log.Scoped("thumbnail_set");
@@ -51,13 +50,13 @@ pub const ThumbnailSet = struct {
     /// Borrowed from App, which keeps it across a thumbnail set rebuild.
     check_marks: *const exclusions_mod.Exclusions,
     renderer: renderer_mod.Renderer,
-    drag_overlays: drag_overlays_mod.DragOverlays,
+    drag_overlays: overlays.DragOverlays,
     /// Set by drag/thumbnail.zig from the press to the drop, so a rebuild drops a drag in progress.
     drag_grab: ?DragGrab = null,
     /// The roster's active window as the thumbnails last showed it; only reconcileThumbnailStates writes it.
     drawn_active: ?window_id.WindowId = null,
     /// Borrowed from App, which keeps it across a thumbnail set rebuild.
-    auto_colors: *AutoColorStore,
+    auto_colors: *auto_colors_mod.Store,
     /// Borrowed from App, which keeps it across a thumbnail set rebuild; holds the game state the thumbnails draw.
     roster: *const Roster,
     /// Changed only by followViewMode.
@@ -81,7 +80,7 @@ pub const ThumbnailSet = struct {
         store: *config_mod.ProfileStore,
         exclusions: *const exclusions_mod.Exclusions,
         check_marks: *const exclusions_mod.Exclusions,
-        auto_colors: *AutoColorStore,
+        auto_colors: *auto_colors_mod.Store,
         roster: *const Roster,
     };
 
@@ -197,7 +196,7 @@ pub const ThumbnailSet = struct {
         return self.renderer.hover_zoom.deferRaise(batch);
     }
 
-    /// Once per drag of either of `dragging`'s pair's windows.
+    /// Once, when a drag starts; `dragging` is either window of the dragged thumbnail.
     pub fn showDragOverlays(self: *ThumbnailSet, dragging: OwnWindow) void {
         const dragged_character = if (self.thumbnailByWindow(dragging)) |thumbnail| thumbnail.character_name else null;
         self.drag_overlays.show(&self.renderer.tools.font_cache, self.config, dragging, dragged_character);
@@ -208,7 +207,7 @@ pub const ThumbnailSet = struct {
     }
 
     /// Cached for the drag by showDragOverlays; null when the ghost outlines aren't shown.
-    pub fn dragGhostGroups(self: *const ThumbnailSet) ?[]const drag_overlays_mod.GhostGroup {
+    pub fn dragGhostGroups(self: *const ThumbnailSet) ?[]const overlays.GhostGroup {
         return self.drag_overlays.ghostGroups();
     }
 
@@ -303,7 +302,7 @@ pub const ThumbnailSet = struct {
         return self.visibility == .visible;
     }
 
-    /// As a new set starts: shown, unless the auto-hide hides it while EVE is out of focus; drops a hide by hand.
+    /// As a new set starts: shown, unless the auto-hide hides it while EVE is out of focus; a hide the user chose is forgotten.
     pub fn resetVisibility(self: *ThumbnailSet) void {
         self.visibility = state.VisibilityState.visible.afterAutoHide(self.focusHide(self.isEveWindowForeground()));
         for (self.thumbnails.items) |*thumbnail| thumbnail.setVisibility(self.visibility);
@@ -453,7 +452,9 @@ pub const ThumbnailSet = struct {
 
     /// Applies `view_mode` in place: a mode without thumbnails drops them all, and populate brings them back for a mode with them.
     pub fn followViewMode(self: *ThumbnailSet, view_mode: types.ViewMode) void {
+        if (self.view_mode == view_mode) return;
         self.view_mode = view_mode;
+        slog.info("Switched to view mode {s}", .{@tagName(view_mode)});
         if (view_mode.showsThumbnails()) return;
         for (self.thumbnails.items) |*thumbnail| thumbnail.deinit(self.allocator);
         self.thumbnails.clearRetainingCapacity();
@@ -467,15 +468,15 @@ pub const ThumbnailSet = struct {
     }
 
     pub fn update(self: *ThumbnailSet, eve_windows: []const scout.EveWindow, closed_windows: []const scout.ClosedWindow, name_changes: []const scout.NameChange) void {
-        var needs_region_reflow = self.cleanupClosedThumbnails(closed_windows);
+        var needs_reflow = self.cleanupClosedThumbnails(closed_windows);
         self.updateThumbnailStates();
-        needs_region_reflow = self.applyNameChanges(name_changes) or needs_region_reflow;
+        needs_reflow = self.applyNameChanges(name_changes) or needs_reflow;
 
         const created_new = self.addMissingThumbnails(eve_windows);
-        needs_region_reflow = (created_new and arrange.hasCountDependentLayout(self)) or needs_region_reflow;
+        needs_reflow = (created_new and arrange.hasCountDependentLayout(self)) or needs_reflow;
 
         // One reflow for all three triggers above.
-        if (needs_region_reflow) self.repositionAllThumbnails();
+        if (needs_reflow) self.repositionAllThumbnails();
 
         self.renderDirtyThumbnails(null);
         if (created_new) self.showPending();
@@ -531,7 +532,7 @@ pub const ThumbnailSet = struct {
     }
 
     fn indexOfSource(self: *const ThumbnailSet, source: window_id.WindowId) ?usize {
-        for (self.thumbnails.items, 0..) |thumbnail, i| {
+        for (self.thumbnails.items, 0..) |*thumbnail, i| {
             if (thumbnail.source_window == source) return i;
         }
         return null;
@@ -595,7 +596,7 @@ pub const ThumbnailSet = struct {
         }
     }
 
-    /// An evicted system's colour is picked again on return, so thumbnails already there would keep the old one.
+    /// A client entering a system whose colour was evicted picks a new one, which the thumbnails already there then take up.
     fn shareSystemColor(self: *ThumbnailSet, source: *const ThumbnailWindow) void {
         for (self.thumbnails.items) |*other| {
             if (other.cached_system_color == source.cached_system_color) continue;

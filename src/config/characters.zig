@@ -15,6 +15,8 @@ pub const Position = geometry.Point;
 /// Saved as {width, height}.
 pub const WindowSize = geometry.Size;
 
+const POSITION_RANGE = .{ .x = ranges_mod.SCREEN_POSITION, .y = ranges_mod.SCREEN_POSITION };
+
 pub const CharacterBorderColors = struct {
     active_border_color: ?u32 = null,
     inactive_border_color: ?u32 = null,
@@ -54,7 +56,7 @@ pub const Character = struct {
     name: []const u8 = "",
     position: ?Position = null,
     window_position: ?Position = null,
-    /// Saved with window_position, for the config dialog's preview; null on positions saved before sizes were.
+    /// Saved with window_position, for moves that restore the size and the config dialog's map; null on positions saved before sizes were.
     window_size: ?WindowSize = null,
     border_colors: ?CharacterBorderColors = null,
     name_color: ?u32 = null,
@@ -77,9 +79,12 @@ pub const Character = struct {
     /// The dialog's handle across renames and reorders; 0 until assigned (see config/patch.zig).
     id: u32 = 0,
 
-    pub const runtime_fields = .{"id"};
+    pub const runtime_fields = [_][]const u8{"id"};
 
     pub const ranges = .{
+        .position = POSITION_RANGE,
+        .window_position = POSITION_RANGE,
+        .window_size = .{ .width = ranges_mod.SCREEN_EXTENT, .height = ranges_mod.SCREEN_EXTENT },
         .opacity = ranges_mod.OPACITY,
     };
 

@@ -12,11 +12,11 @@ const impl = switch (builtin.target.os.tag) {
     else => @compileError("Unsupported OS"),
 };
 
-/// Far past any desk.
+/// More monitors than anyone connects.
 pub const MAX_COUNT = 16;
 /// Bytes that hold any monitor's name; a longer one is cut.
 pub const NAME_CAPACITY = 256;
-/// The OS scales a DPI-unaware process's coordinates, so positions one saved need scaling into this app's.
+/// The OS scales a DPI-unaware process's coordinates, so positions saved by such a process need scaling into this app's.
 pub const VIRTUALIZES_DPI: bool = impl.VIRTUALIZES_DPI;
 /// MonitorId.list's order is known to be the one EVE numbers monitors in.
 pub const LISTS_IN_EVE_ORDER: bool = impl.LISTS_IN_EVE_ORDER;

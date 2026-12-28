@@ -68,7 +68,8 @@ def parse_body(name, path, tokens, open_brace):
                 end = matching(tokens, end) + 1 if tokens[end].kind in "([{" else end + 1
             struct.fields[token.text] = tokens[j + 2:end]
         if depth == 0 and token.text == "runtime_fields" and tokens[j + 1].kind == "=":
-            struct.runtime_fields = {t.text for t in tokens[j + 2:matching(tokens, j + 3) + 1] if t.kind == "string"}
+            list_open = next(k for k in range(j + 2, close) if tokens[k].kind == "{")
+            struct.runtime_fields = {t.text for t in tokens[list_open:matching(tokens, list_open)] if t.kind == "string"}
         if depth == 0 and token.text == "fn" and tokens[j + 1].text == "jsonStringify":
             struct.is_one_value = True
         if token.text == "MapValue" and tokens[j + 1].kind == "=" and tokens[j + 2].kind == "ident":

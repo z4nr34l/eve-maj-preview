@@ -1,4 +1,4 @@
-//! A panel redrawn into a bitmap, shared by the client list, the History, Map and Intel panels and their menus: its window, font, bitmap and redraw skipping; on Windows a layered popup or a framed window, on X11 an ARGB window.
+//! A window redrawn into a bitmap, as every panel and menu the app draws is; a layered popup or framed window on Windows, an ARGB window on X11.
 const std = @import("std");
 const builtin = @import("builtin");
 const fonts = @import("fonts.zig");
@@ -73,23 +73,22 @@ pub const PanelWindow = struct {
         return self.impl.attachOwner(owner);
     }
 
-    /// What the panel draws with, too.
+    /// The allocator the panel was made with, for its owner to use too.
     pub fn panelAllocator(self: *const PanelWindow) std.mem.Allocator {
         return self.allocator;
     }
 
     /// The client area's, in units; negative before an overlay's first frame.
     pub fn clientSize(self: *const PanelWindow) Size {
-        const pixels: Size = .{ .width = self.impl.width, .height = self.impl.height };
-        return pixels.scaledDown(CONTENT_SCALE);
+        return self.impl.clientSize().scaledDown(CONTENT_SCALE);
     }
 
     /// For a normal window's resized event, which its owner hands back; false if the size didn't change.
     pub fn setClientSize(self: *PanelWindow, new_size: Size) bool {
         const pixels = new_size.scaledUp(CONTENT_SCALE);
-        if (pixels.width == self.impl.width and pixels.height == self.impl.height) return false;
-        self.impl.width = pixels.width;
-        self.impl.height = pixels.height;
+        const size = self.impl.clientSize();
+        if (pixels.width == size.width and pixels.height == size.height) return false;
+        self.impl.setClientSize(pixels);
         return true;
     }
 
@@ -104,18 +103,19 @@ pub const PanelWindow = struct {
     }
 
     /// Makes `font` match these settings, recreating it after a live-previewed change.
-    pub fn ensureFont(self: *PanelWindow, context: []const u8, name: []const u8, size: i32, weight: fonts.FontWeight) !void {
+    pub fn ensureFont(self: *PanelWindow, context: []const u8, name: []const u8, size: i32, weight: fonts.Weight) !void {
         try self.regular_font.ensure(self.allocator, context, name, size, weight);
     }
 
     /// Like ensureFont, for smallFont.
-    pub fn ensureSmallFont(self: *PanelWindow, context: []const u8, name: []const u8, size: i32, weight: fonts.FontWeight) !void {
+    pub fn ensureSmallFont(self: *PanelWindow, context: []const u8, name: []const u8, size: i32, weight: fonts.Weight) !void {
         try self.small_font.ensure(self.allocator, context, name, size, weight);
     }
 
     /// Whether followPosition has nothing to do for `place`, so a home elsewhere is where the user left it.
     pub fn isSettledAt(self: *const PanelWindow, place: Point) bool {
-        return self.impl.placed.x == place.x and self.impl.placed.y == place.y;
+        const placed = self.impl.placedAt();
+        return placed.x == place.x and placed.y == place.y;
     }
 
     /// Moves the panel when its configured position changes.
@@ -124,7 +124,7 @@ pub const PanelWindow = struct {
         if (self.isSettledAt(place)) return;
         // Already there when the settings only saved the user's own drag.
         if (self.shown_at == null and self.home.x == x and self.home.y == y) {
-            self.impl.placed = place;
+            self.impl.setPlaced(place);
             return;
         }
         self.impl.followPosition(x, y);
@@ -151,7 +151,7 @@ pub const PanelWindow = struct {
         return true;
     }
 
-    /// Moves the panel without changing its home, while that's off every monitor, or back home.
+    /// Shows the panel at `place` without changing its home, for while that's off every monitor; its home as `place` puts it back.
     pub fn showAt(self: *PanelWindow, place: Point) void {
         self.impl.moveTo(place.x, place.y);
         self.shown_at = if (place.x == self.home.x and place.y == self.home.y) null else place;
@@ -218,9 +218,14 @@ pub const PanelWindow = struct {
         self.impl.setTitle(title);
     }
 
-    /// Brings a normal window forward with the keyboard.
+    /// Brings a normal window forward with the keyboard, restored if it was minimized.
     pub fn takeKeyboard(self: *const PanelWindow) !void {
         return self.impl.takeKeyboard();
+    }
+
+    /// Over the other windows, leaving the keyboard where it is; a panel kept above the overlays still covers it.
+    pub fn bringForward(self: *const PanelWindow) void {
+        self.impl.bringForward();
     }
 
     /// Whether `signature` matches the last frame shown, so there's nothing to redraw; keeps the window shown either way.
@@ -265,8 +270,6 @@ pub const PanelWindow = struct {
     /// Frees the frame's bitmap, so the panel shows again only once it's redrawn.
     pub fn hide(self: *PanelWindow) void {
         self.impl.hide();
-        if (self.impl.bitmap) |*bitmap| bitmap.deinit();
-        self.impl.bitmap = null;
         self.last_signature = null;
     }
 

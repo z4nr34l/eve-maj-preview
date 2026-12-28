@@ -92,6 +92,23 @@ pub const PanelWindow = struct {
         native.maj_window_destroy(self.window);
     }
 
+    pub fn clientSize(self: *const PanelWindow) geometry.Size {
+        return .{ .width = self.width, .height = self.height };
+    }
+
+    pub fn setClientSize(self: *PanelWindow, size: geometry.Size) void {
+        self.width = size.width;
+        self.height = size.height;
+    }
+
+    pub fn placedAt(self: *const PanelWindow) geometry.Point {
+        return self.placed;
+    }
+
+    pub fn setPlaced(self: *PanelWindow, place: geometry.Point) void {
+        self.placed = place;
+    }
+
     pub fn setMinimumSize(self: *const PanelWindow, width: i32, height: i32) void {
         native.maj_window_set_minimum_size(self.window, width, height);
     }
@@ -144,6 +161,10 @@ pub const PanelWindow = struct {
 
     pub fn takeKeyboard(self: *const PanelWindow) !void {
         native.maj_window_take_keyboard(self.window);
+    }
+
+    pub fn bringForward(self: *const PanelWindow) void {
+        native.maj_window_raise(self.window);
     }
 
     /// Nothing to do, as AppKit keeps the last frame shown.
@@ -201,6 +222,8 @@ pub const PanelWindow = struct {
     }
 
     pub fn hide(self: *PanelWindow) void {
+        if (self.bitmap) |*bitmap| bitmap.deinit();
+        self.bitmap = null;
         if (!self.is_shown) return;
         self.is_shown = false;
         own_window.show(self.window, false);
@@ -264,7 +287,7 @@ pub const PanelWindow = struct {
         return OverlayBitmap.ensureSize(&self.bitmap, width, height);
     }
 
-    /// Its slot in the registry, which attachOwner must have filled.
+    /// The event loop's ID for the panel's own timer `id`; attachOwner must have run.
     fn loopTimerId(self: *const PanelWindow, id: usize) !usize {
         if (id >= TIMERS_PER_PANEL) return error.TimerIdTooLarge;
         const slot = slotOf(self.window) orelse return error.MissingOwner;
@@ -272,10 +295,11 @@ pub const PanelWindow = struct {
     }
 };
 
-/// Main thread only, as is every global here.
+/// Main thread only.
 var g_classes: [MAX_CLASSES]?Class = @splat(null);
+/// Main thread only.
 var g_entries: [MAX_PANELS]?Entry = @splat(null);
-/// Null until setMailbox, which panel timers need.
+/// Main thread only; null until setMailbox, which panel timers need.
 var g_mailbox: ?Mailbox = null;
 
 /// Records `handle` for the panels of `class_name`, which attachOwner then routes their input to.

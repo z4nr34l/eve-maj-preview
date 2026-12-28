@@ -1,8 +1,8 @@
 //! zKillboard's live kills: parsing its R2Z2 files, and the recent kills the map shows with the names they need; no I/O.
 const std = @import("std");
 const universe = @import("universe.zig");
-const campaigns = @import("campaigns.zig");
 const fixed_text = @import("../util/fixed_text.zig");
+const time = @import("../util/time.zig");
 
 const FixedText = fixed_text.FixedText;
 const SystemIndex = universe.SystemIndex;
@@ -148,7 +148,7 @@ pub fn parseKill(arena: std.mem.Allocator, body: []const u8) !?Kill {
     return .{
         .id = if (file.killmail_id != 0) file.killmail_id else file.esi.killmail_id,
         .system = system,
-        .time_seconds = try campaigns.parseUtcSeconds(file.esi.killmail_time),
+        .time_seconds = try time.parseUtcSeconds(file.esi.killmail_time),
         .ship_type_id = victim.ship_type_id,
         .victim_id = victim.alliance_id orelse victim.corporation_id orelse 0,
         .value_isk = file.zkb.totalValue,
@@ -157,9 +157,12 @@ pub fn parseKill(arena: std.mem.Allocator, body: []const u8) !?Kill {
 
 /// "1.2B", "120M" or "850K" ISK.
 pub fn valueText(isk: f64) FixedText {
-    if (isk >= 1e9) return .print("{d:.1}B", .{isk / 1e9});
-    if (isk >= 1e6) return .print("{d:.0}M", .{isk / 1e6});
-    return .print("{d:.0}K", .{isk / 1e3});
+    // Rounded before the unit is picked, so 999.6M reads "1.0B" and not "1000M".
+    const thousands = @round(isk / 1e3);
+    if (thousands < 1000) return .print("{d:.0}K", .{thousands});
+    const millions = @round(isk / 1e6);
+    if (millions < 1000) return .print("{d:.0}M", .{millions});
+    return .print("{d:.1}B", .{isk / 1e9});
 }
 
 const testing = std.testing;
@@ -180,7 +183,7 @@ test "parseKill reads the system, ship, victim and value" {
     const kill = (try parseKill(arena.allocator(), KILL_FILE)).?;
     try testing.expectEqual(139786862, kill.id);
     try testing.expectEqual(universe.findSystem("Jita").?, kill.system);
-    try testing.expectEqual(try campaigns.parseUtcSeconds("2026-11-09T08:09:50Z"), kill.time_seconds);
+    try testing.expectEqual(try time.parseUtcSeconds("2026-11-09T08:09:50Z"), kill.time_seconds);
     try testing.expectEqual(11132, kill.ship_type_id);
     try testing.expectEqual(1354830081, kill.victim_id);
 }
@@ -269,4 +272,7 @@ test "valueText shortens ISK" {
     try testing.expectEqualStrings("1.2B", valueText(1.24e9).slice());
     try testing.expectEqualStrings("120M", valueText(120.4e6).slice());
     try testing.expectEqualStrings("14K", valueText(14135.33).slice());
+    try testing.expectEqualStrings("999M", valueText(999.4e6).slice());
+    try testing.expectEqualStrings("1.0B", valueText(999.6e6).slice());
+    try testing.expectEqualStrings("1M", valueText(999_600).slice());
 }

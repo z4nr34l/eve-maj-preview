@@ -9,7 +9,6 @@ const running_clients = @import("../../../eve_settings/running_clients.zig");
 const settings_file = @import("../../../eve_settings/settings_file.zig");
 const background = @import("../../../util/background.zig");
 const events = @import("../../../events.zig");
-const host = @import("../host.zig");
 const window_mod = @import("../window.zig");
 const log = @import("../../../log.zig");
 
@@ -164,7 +163,7 @@ fn scanThread(run: ScanQueue.Run, io: std.Io, environ_map: *const std.process.En
     }
     run.push(scan);
     // `scan` belongs to the queue now, and the main thread may already have freed it.
-    events.AppEvent.post(.{ .knots_command = @backingInt(host.Command.settings_scanned) }, mailbox) catch |err| {
+    events.AppEvent.post(.{ .knots_command = .settings_scanned }, mailbox) catch |err| {
         slog.warn("Failed to pass on the EVE settings profiles found, they wait for the window's next frame: {}", .{err});
     };
 }

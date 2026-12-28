@@ -48,7 +48,7 @@ pub const PanelWindow = struct {
     /// Whether topmost.zig lifts it back over the thumbnails and other panels as they raise themselves.
     is_above_overlays: bool = false,
     bitmap: ?OverlayBitmap = null,
-    /// The client width; -1 forces an overlay's resize on the first frame, and a normal window's owner keeps it from WM_SIZE.
+    /// The client width; -1 makes an overlay resize on its first frame, and a normal window's owner updates it on each WM_SIZE.
     width: i32 = -1,
     /// The client height; like `width`.
     height: i32 = -1,
@@ -95,8 +95,8 @@ pub const PanelWindow = struct {
         const dark_mode: win32.DWORD = 1;
         _ = win32.DwmSetWindowAttribute(hwnd, win32.DWMWA_USE_IMMERSIVE_DARK_MODE, &dark_mode, @sizeOf(win32.DWORD));
         if (win32.LoadIconA(instance, @ptrFromInt(win32.APP_ICON_ID))) |icon| {
-            _ = win32.SendMessageA(hwnd, win32.WM_SETICON, win32.ICON_BIG, win32.ptrToLparam(icon));
-            _ = win32.SendMessageA(hwnd, win32.WM_SETICON, win32.ICON_SMALL, win32.ptrToLparam(icon));
+            _ = win32.SendMessageA(hwnd, win32.WM_SETICON, win32.ICON_BIG, win32.pointerToLparam(icon));
+            _ = win32.SendMessageA(hwnd, win32.WM_SETICON, win32.ICON_SMALL, win32.pointerToLparam(icon));
         }
         return .{
             .hwnd = hwnd,
@@ -114,6 +114,23 @@ pub const PanelWindow = struct {
         return .{ .width = rect.width(), .height = rect.bottom };
     }
 
+    pub fn clientSize(self: *const PanelWindow) geometry.Size {
+        return .{ .width = self.width, .height = self.height };
+    }
+
+    pub fn setClientSize(self: *PanelWindow, size: geometry.Size) void {
+        self.width = size.width;
+        self.height = size.height;
+    }
+
+    pub fn placedAt(self: *const PanelWindow) geometry.Point {
+        return self.placed;
+    }
+
+    pub fn setPlaced(self: *PanelWindow, place: geometry.Point) void {
+        self.placed = place;
+    }
+
     pub fn setMinimumSize(self: *PanelWindow, width: i32, height: i32) void {
         if (self.native) |*native| native.minimum = .{ .width = width, .height = height };
     }
@@ -124,12 +141,12 @@ pub const PanelWindow = struct {
     }
 
     pub fn refreshHz(self: *const PanelWindow) ?u32 {
-        const dc = win32.GetDC(self.hwnd) orelse {
+        const hdc = win32.GetDC(self.hwnd) orelse {
             slog.warn("Failed to read the screen's refresh rate", .{});
             return null;
         };
-        defer _ = win32.ReleaseDC(self.hwnd, dc);
-        const rate = win32.GetDeviceCaps(dc, win32.VREFRESH);
+        defer _ = win32.ReleaseDC(self.hwnd, hdc);
+        const rate = win32.GetDeviceCaps(hdc, win32.VREFRESH);
         // 0 and 1 stand for the hardware's default rate.
         return if (rate > 1) @intCast(rate) else null;
     }
@@ -180,8 +197,17 @@ pub const PanelWindow = struct {
     }
 
     pub fn takeKeyboard(self: *const PanelWindow) !void {
+        if (win32.isWindowIconic(self.hwnd)) _ = win32.ShowWindow(self.hwnd, win32.SW_RESTORE);
         if (!focus_grant.setForegroundWindow(self.hwnd)) return error.ForegroundRefused;
         _ = win32.SetFocus(self.hwnd);
+    }
+
+    /// Goes through the topmost band, since Windows may refuse to raise a background app's window among the normal ones.
+    pub fn bringForward(self: *const PanelWindow) void {
+        const flags = win32.SWP_NOMOVE | win32.SWP_NOSIZE | win32.SWP_NOACTIVATE;
+        _ = win32.SetWindowPos(self.hwnd, win32.HWND_TOPMOST, 0, 0, 0, 0, flags);
+        if (!self.is_topmost) _ = win32.SetWindowPos(self.hwnd, win32.HWND_NOTOPMOST, 0, 0, 0, 0, flags);
+        topmost.restoreFront();
     }
 
     /// Posted as Windows' own buttons send it, so the window acts on it once the current message is done.
@@ -257,14 +283,14 @@ pub const PanelWindow = struct {
 
     pub fn paint(self: *const PanelWindow) void {
         var paint_info: win32.PAINTSTRUCT = undefined;
-        const dc = win32.BeginPaint(self.hwnd, &paint_info) orelse {
+        const hdc = win32.BeginPaint(self.hwnd, &paint_info) orelse {
             // Debug only, as it's per paint; the next one tries again.
             slog.debug("Failed to begin painting a panel: error {d}", .{win32.GetLastError()});
             return;
         };
         defer _ = win32.EndPaint(self.hwnd, &paint_info);
         const bitmap = if (self.bitmap) |*shown| &shown.impl else return;
-        _ = win32.BitBlt(dc, 0, 0, @intCast(bitmap.width), @intCast(bitmap.height), bitmap.mem_dc, 0, 0, win32.SRCCOPY);
+        _ = win32.BitBlt(hdc, 0, 0, @intCast(bitmap.width), @intCast(bitmap.height), bitmap.memory_hdc, 0, 0, win32.SRCCOPY);
     }
 
     /// Called every tick, so it leaves ShowWindow alone when nothing changes.
@@ -299,9 +325,10 @@ pub const PanelWindow = struct {
     }
 
     /// Called every tick while hidden, like `show`.
-    pub fn hide(self: *const PanelWindow) void {
-        if (!self.isShown()) return;
-        _ = win32.ShowWindow(self.hwnd, win32.SW_HIDE);
+    pub fn hide(self: *PanelWindow) void {
+        if (self.isShown()) _ = win32.ShowWindow(self.hwnd, win32.SW_HIDE);
+        if (self.bitmap) |*bitmap| bitmap.deinit();
+        self.bitmap = null;
     }
 
     pub fn bounds(self: *const PanelWindow) ?geometry.Rect {
@@ -381,7 +408,7 @@ pub fn shownBounds(except: window_id.OwnWindow, buffer: []geometry.Rect) []geome
         except: win32.HWND,
 
         fn visit(hwnd: win32.HWND, lParam: win32.LPARAM) callconv(.c) win32.BOOL {
-            const context = win32.lparamToPtr(@This(), lParam);
+            const context = win32.lparamToPointer(@This(), lParam);
             if (context.count == context.buffer.len) return win32.FALSE;
             if (hwnd == context.except or !isPanel(hwnd)) return win32.TRUE;
             if (!win32.isWindowVisible(hwnd) or win32.isWindowIconic(hwnd)) return win32.TRUE;
@@ -394,7 +421,7 @@ pub fn shownBounds(except: window_id.OwnWindow, buffer: []geometry.Rect) []geome
         }
     };
     var context: Context = .{ .buffer = buffer, .except = handles.hwndOf(except.windowId()) };
-    _ = win32.EnumThreadWindows(win32.GetCurrentThreadId(), Context.visit, win32.ptrToLparam(&context));
+    _ = win32.EnumThreadWindows(win32.GetCurrentThreadId(), Context.visit, win32.pointerToLparam(&context));
     return buffer[0..context.count];
 }
 
@@ -406,12 +433,12 @@ pub fn isPanel(hwnd: win32.HWND) bool {
 /// A normal window's WM_NCCALCSIZE: Windows' frame on the sides and bottom, and the client area up to the top edge.
 pub fn calcClientArea(hwnd: win32.HWND, wParam: win32.WPARAM, lParam: win32.LPARAM) win32.LRESULT {
     if (wParam == 0) return win32.DefWindowProcA(hwnd, win32.WM_NCCALCSIZE, wParam, lParam);
-    const params = win32.lparamToPtr(win32.NCCALCSIZE_PARAMS, lParam);
-    const top = params.rgrc[0].top;
+    const parameters = win32.lparamToPointer(win32.NCCALCSIZE_PARAMS, lParam);
+    const top = parameters.rgrc[0].top;
     const result = win32.DefWindowProcA(hwnd, win32.WM_NCCALCSIZE, wParam, lParam);
-    params.rgrc[0].top = top;
+    parameters.rgrc[0].top = top;
     // A maximized window's frame hangs off the screen's edges.
-    if (win32.isWindowZoomed(hwnd)) params.rgrc[0].top += resizeBorder(hwnd);
+    if (win32.isWindowZoomed(hwnd)) parameters.rgrc[0].top += resizeBorder(hwnd);
     return result;
 }
 
@@ -424,7 +451,10 @@ pub fn hitTestFrame(hwnd: win32.HWND, wParam: win32.WPARAM, lParam: win32.LPARAM
     const border = resizeBorder(hwnd);
     if (point.y >= border) return win32.HTCLIENT;
     var client: geometry.Rect = undefined;
-    if (!win32.toBool(win32.GetClientRect(hwnd, &client))) return win32.HTTOP;
+    if (!win32.toBool(win32.GetClientRect(hwnd, &client))) {
+        slog.warn("Failed to read the window's width, so its top corners only change its height: error {d}", .{win32.GetLastError()});
+        return win32.HTTOP;
+    }
     if (point.x < border) return win32.HTTOPLEFT;
     if (point.x >= client.right - border) return win32.HTTOPRIGHT;
     return win32.HTTOP;

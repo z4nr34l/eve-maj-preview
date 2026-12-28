@@ -1,4 +1,4 @@
-//! A thumbnail's text overlay: gathering what look.zig decides from, and drawing its RenderSettings into the layered window over the DWM thumbnail.
+//! A thumbnail's text overlay: gathering what look.zig decides from, and drawing its RenderSettings into the overlay window above the picture.
 const std = @import("std");
 const clock = @import("../platform/clock.zig");
 const text_mod = @import("../platform/text.zig");
@@ -16,7 +16,7 @@ const window = @import("window.zig");
 const look = @import("look.zig");
 const stats_mod = @import("../activity/stats.zig");
 const stat_text = @import("../activity/stat_text.zig");
-const laser_glyphs = @import("../activity/laser_glyphs.zig");
+const trend_mark = @import("../activity/trend_mark.zig");
 const roster = @import("../clients/roster.zig");
 const spaces = @import("../layout/spaces.zig");
 const pixel_buffer = @import("../util/pixel_buffer.zig");
@@ -28,7 +28,6 @@ const RenderSettings = look.RenderSettings;
 const TextStyle = look.TextStyle;
 const TextPosition = types.TextPosition;
 const TextDimensions = draw.TextDimensions;
-const TextOrigin = draw.TextOrigin;
 const FontCache = font_cache.FontCache;
 const Tools = overlay_tools.Tools;
 const Corners = pixel_buffer.Corners;
@@ -36,7 +35,7 @@ const Font = text_mod.Font;
 const scalePixels = geometry.scalePixels;
 const slog = log.Scoped("overlay");
 
-/// Character name, system, group badge, session timer, DPS in and out, mining's three lines, bounty, three resource lines, and ping.
+/// Character name, system, group badge, session timer, DPS in and out, mining's two rates and trend mark, bounty, three resource lines, and ping.
 const MAX_LINES = 1 + 1 + 1 + 1 + 2 + 3 + 1 + 3 + 1;
 const MAX_STACK_LINES = 3;
 const TEXT_BUFFER_SIZE = 32;
@@ -101,27 +100,21 @@ pub const RenderCache = struct {
     }
 };
 
-/// The mining lasers, after a stack's first text.
-const LaserLine = struct {
-    lasers: laser_glyphs.Lasers,
-    size: laser_glyphs.Size,
-};
-
 /// render_origin places the glyphs; in a stacked block the background differs from it.
 const DrawLine = struct {
     font: Font,
     /// Borrowed for one render pass.
     text: []const u8,
-    render_origin: TextOrigin,
-    background_origin: TextOrigin,
+    render_origin: geometry.Point,
+    background_origin: geometry.Point,
     background_dimensions: TextDimensions,
     color: u32,
     bg_color: u32,
     bg_corner_radius: i32,
-    /// The ones a stacked block's row may round; draw.fillTextBackground squares those at the overlay's sides.
+    /// The corners this line may round, only the block's outer ones in a stack; draw.fillTextBackground squares any at the overlay's edge.
     bg_corners: Corners,
-    /// Drawn as circles in place of `text`, which is then empty.
-    lasers: ?LaserLine = null,
+    /// Drawn in place of `text`, which is then empty.
+    mark: ?trend_mark.Mark = null,
 };
 
 /// The single-rect text runs one render lays out, before any of them is drawn.
@@ -144,7 +137,7 @@ const Layout = struct {
         return &self.text_buffers[self.used_text_count];
     }
 
-    fn position(self: *const Layout, anchor: TextPosition, dimensions: TextDimensions, offset_x: i32, offset_y: i32) TextOrigin {
+    fn position(self: *const Layout, anchor: TextPosition, dimensions: TextDimensions, offset_x: i32, offset_y: i32) geometry.Point {
         return draw.calculateTextPosition(anchor, dimensions, .{ .width = self.width, .height = self.height }, offset_x, offset_y);
     }
 
@@ -169,13 +162,13 @@ const Layout = struct {
     }
 
     /// One block anchored at `placement.anchor`, so Bottom and Center positions count every line.
-    /// `laser_line`: drawn after the first text, on its row, and added last.
-    fn addStack(self: *Layout, font: Font, texts: []const []const u8, laser_line: ?LaserLine, placement: Placement) void {
+    /// `mark`: drawn after the first text, on its row, and added last.
+    fn addStack(self: *Layout, font: Font, texts: []const []const u8, mark: ?trend_mark.Mark, placement: Placement) void {
         var dimensions: [MAX_STACK_LINES]TextDimensions = undefined;
         for (texts, 0..) |text, i| dimensions[i] = draw.measureText(font, text);
         const first_text_width = if (texts.len > 0) dimensions[0].width else 0;
-        const lasers_width: usize = if (laser_line) |line| @intCast(laser_glyphs.TEXT_GAP + line.size.width(line.lasers.fitted_count)) else 0;
-        if (texts.len > 0) dimensions[0].width += lasers_width;
+        const mark_width: usize = if (mark) |known| @intCast(trend_mark.TEXT_GAP + known.width) else 0;
+        if (texts.len > 0) dimensions[0].width += mark_width;
 
         var block: TextDimensions = .{ .width = 0, .height = 0 };
         for (dimensions[0..texts.len]) |line_dimensions| {
@@ -202,21 +195,20 @@ const Layout = struct {
             });
             y += @as(i32, @intCast(line_dimensions.height));
         }
-        const line = laser_line orelse return;
-        if (texts.len == 0) return;
-        // Its background is only the first row's part past the text.
+        if (mark == null or texts.len == 0) return;
+        // Never filled, since the row's own background covers it; only the height is read, to centre the mark.
         const text_right = draw.alignedLineX(origin.x, block.width, dimensions[0].width, horizontal_align) + @as(i32, @intCast(first_text_width));
         self.add(.{
             .font = font,
             .text = "",
-            .render_origin = .{ .x = text_right - draw.TEXT_PADDING_X * 2 + laser_glyphs.TEXT_GAP, .y = origin.y },
+            .render_origin = .{ .x = text_right - draw.TEXT_PADDING_X * 2 + trend_mark.TEXT_GAP, .y = origin.y },
             .background_origin = .{ .x = text_right, .y = origin.y },
-            .background_dimensions = .{ .width = lasers_width, .height = dimensions[0].height },
+            .background_dimensions = .{ .width = mark_width, .height = dimensions[0].height },
             .color = placement.color,
             .bg_color = placement.bg_color,
             .bg_corner_radius = placement.bg_corner_radius,
             .bg_corners = .empty,
-            .lasers = line,
+            .mark = mark,
         });
     }
 };
@@ -224,7 +216,7 @@ const Layout = struct {
 /// Lines in their own colours under one background, drawn last so nothing covers them.
 const NotificationBlock = struct {
     font: Font,
-    origin: TextOrigin,
+    origin: geometry.Point,
     dimensions: TextDimensions,
     line_heights: [look.MAX_NOTIFICATION_LINES]usize,
 };
@@ -284,12 +276,12 @@ pub fn renderOverlay(tools: *Tools, cache: *RenderCache, target: *const thumbnai
     const lines = layout.lines[0..layout.line_count];
     // Before the border, so it paints over them.
     for (lines) |line| {
-        // Inside its row's background, which a square fill here would unround.
-        if (line.lasers != null) continue;
+        // Its row's background already covers it, and a square fill here would hide that one's rounded corners.
+        if (line.mark != null) continue;
         draw.fillTextBackground(overlay.canvas(), line.background_origin.x, line.background_origin.y, line.background_dimensions.width, line.background_dimensions.height, line.bg_color, line.bg_corner_radius, line.bg_corners);
     }
     if (notifications) |block| {
-        draw.fillTextBackground(overlay.canvas(), block.origin.x, block.origin.y, block.dimensions.width, block.dimensions.height, settings.notifications_bg_color, settings.notifications_bg_corner_radius, .full);
+        draw.fillTextBackground(overlay.canvas(), block.origin.x, block.origin.y, block.dimensions.width, block.dimensions.height, settings.notifications_style.bg_color, settings.notifications_style.bg_corner_radius, .full);
     }
 
     if (settings.shows_border) {
@@ -297,9 +289,9 @@ pub fn renderOverlay(tools: *Tools, cache: *RenderCache, target: *const thumbnai
     }
 
     for (lines) |line| {
-        if (line.lasers) |laser_line| {
+        if (line.mark) |mark| {
             const center_y = line.render_origin.y + @as(i32, @intCast(line.background_dimensions.height / 2));
-            laser_glyphs.draw(overlay.canvas(), laser_line.size, laser_line.lasers, line.render_origin.x + draw.TEXT_PADDING_X, center_y, line.color | 0xFF00_0000);
+            mark.draw(overlay.canvas(), line.render_origin.x + draw.TEXT_PADDING_X, center_y);
             continue;
         }
         draw.renderText(&pen, line.font, line.text, line.render_origin.x, line.render_origin.y, line.color);
@@ -435,12 +427,8 @@ fn addMining(layout: *Layout, fonts: Fonts, config: *const config_mod.Config, st
         texts[text_count] = statText(layout, .{ .kind = .mining_isk, .value = isk_per_second * isk_unit.seconds(), .has_prefix = false, .unit = isk_unit });
         text_count += 1;
     }
-    var laser_line: ?LaserLine = null;
-    if (stats.fitted_laser_count > 0) {
-        const lasers: laser_glyphs.Lasers = .{ .active_count = stats.active_laser_count, .fitted_count = stats.fitted_laser_count };
-        laser_line = .{ .lasers = lasers, .size = .forFont(@floatFromInt(scalePixels(mining.style.font_size, fonts.scale))) };
-    }
-    layout.addStack(font, texts[0..text_count], laser_line, .{
+    const mark: ?trend_mark.Mark = if (stats.mining_trend) |trend| .forFont(trend, @floatFromInt(scalePixels(mining.style.font_size, fonts.scale))) else null;
+    layout.addStack(font, texts[0..text_count], mark, .{
         .anchor = mining.style.position,
         .offset_x = mining.style.offset_x,
         .offset_y = mining.style.offset_y,
@@ -519,7 +507,8 @@ fn addPing(layout: *Layout, fonts: Fonts, config: *const config_mod.Config, stat
 /// Not size-cached: the stack changes too often for a cache to hit.
 fn layoutNotifications(layout: *Layout, fonts: Fonts, settings: RenderSettings) !?NotificationBlock {
     if (!settings.shows_notifications or settings.notification_line_count == 0) return null;
-    const font = try fonts.get(.notification, settings.notifications_font_name, settings.notifications_font_size, settings.notifications_font_weight);
+    const block_style = &settings.notifications_style;
+    const font = try fonts.get(.notification, block_style.font_name, block_style.font_size, block_style.font_weight);
     var block: NotificationBlock = .{ .font = font, .origin = undefined, .dimensions = .{ .width = 0, .height = 0 }, .line_heights = undefined };
     for (settings.notification_lines[0..settings.notification_line_count], 0..) |line, i| {
         const dimensions = draw.measureText(font, line.text);
@@ -527,7 +516,7 @@ fn layoutNotifications(layout: *Layout, fonts: Fonts, settings: RenderSettings) 
         block.dimensions.width = @max(block.dimensions.width, dimensions.width);
         block.dimensions.height += dimensions.height;
     }
-    block.origin = layout.position(settings.notifications_position, block.dimensions, settings.notifications_offset_x, settings.notifications_offset_y);
+    block.origin = layout.position(block_style.position, block.dimensions, block_style.offset_x, block_style.offset_y);
     return block;
 }
 

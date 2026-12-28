@@ -3,13 +3,13 @@ const std = @import("std");
 const window_id = @import("../platform/window_id.zig");
 const scout = @import("../clients/scout.zig");
 const characters = @import("../config/characters.zig");
-const hotkeys_config = @import("../config/hotkeys.zig");
+const hotkeys = @import("../config/hotkeys.zig");
 const strings = @import("../util/strings.zig");
 const log = @import("../log.zig");
 
 const Character = characters.Character;
 const WindowId = window_id.WindowId;
-const HotkeyGroup = hotkeys_config.HotkeyGroup;
+const HotkeyGroup = hotkeys.HotkeyGroup;
 const slog = log.Scoped("hotkeys");
 
 /// Visits each index below item_count once, from one past `cursor`, or the first in its direction when stale; stops at the end unless it `wraps`.
@@ -54,8 +54,9 @@ pub const CharacterOrderCache = struct {
     fn get(self: *CharacterOrderCache, allocator: std.mem.Allocator, configured: []const Character) !*const std.StringHashMapUnmanaged(usize) {
         const signature = characterOrderSignature(configured);
         if (self.map == null or self.signature != signature) {
+            const fresh = try characters.buildCharacterOrderMap(configured, allocator);
             if (self.map) |*old| old.deinit(allocator);
-            self.map = try characters.buildCharacterOrderMap(configured, allocator);
+            self.map = fresh;
             self.signature = signature;
         }
         return &self.map.?;
@@ -72,8 +73,8 @@ pub const CharacterOrderCache = struct {
             windows: []const scout.EveWindow,
             order_map: *const std.StringHashMapUnmanaged(usize),
 
-            fn lessThan(context: @This(), a_index: usize, b_index: usize) bool {
-                return characters.orderMapLessThan(context.order_map, context.windows[a_index].character_name, context.windows[b_index].character_name, a_index, b_index);
+            fn lessThan(context: @This(), first_index: usize, second_index: usize) bool {
+                return characters.orderMapLessThan(context.order_map, context.windows[first_index].character_name, context.windows[second_index].character_name, first_index, second_index);
             }
         };
 
@@ -105,21 +106,23 @@ pub const ChainCheck = union(enum) {
     invalid_group: usize,
 };
 
-/// The inputs to planGroupCycle; borrows every slice.
+/// The inputs to planGroupCycle.
 pub const GroupCycle = struct {
+    /// Borrowed.
     groups: []const HotkeyGroup,
+    /// Borrowed.
     group_indices: []const usize,
     chain: Chain,
-    /// Chain positions in cycle order, from systemOrder; null cycles in chain order.
+    /// Borrowed chain positions in cycle order, from systemOrder; null cycles in chain order.
     member_order: ?[]const usize,
-    /// One cursor per group in `groups`.
+    /// Borrowed; one cursor per group in `groups`.
     cursors: []const ?usize,
     last_cycled_group: ?usize,
-    /// Windows at the login screen, oldest logout first; empty unless the chain includes them.
+    /// Borrowed windows at the login screen, oldest logout first; empty unless the chain includes them.
     not_logged_in_windows: []const WindowId,
     last_not_logged_in: ?WindowId,
     foreground: ?WindowId,
-    /// The focused client's character, if a tracked client has focus.
+    /// Borrowed; the focused client's character, if a tracked client has focus.
     focused_name: ?[]const u8,
     is_forward: bool,
 };
@@ -320,8 +323,8 @@ fn characterOrderSignature(configured: []const Character) u64 {
 const testing = std.testing;
 
 /// A stand-in client window; never passed to the OS.
-fn fakeWindow(n: usize) WindowId {
-    return .fromInt(0x1000 + n * 0x10);
+fn fakeWindow(index: usize) WindowId {
+    return .fromInt(0x1000 + index * 0x10);
 }
 
 /// planGroupCycle's and systemOrder's `clients`: each name in `running` has fakeWindow(its index), and the system at that index in `systems`.
@@ -509,6 +512,19 @@ test "orderedIndices puts configured characters first and keeps the rest in disc
     const order = try cache.orderedIndices(testing.allocator, &configured, &windows);
     defer testing.allocator.free(order);
     try testing.expectEqualSlices(usize, &.{ 3, 1, 0, 2 }, order);
+}
+
+test "the character order keeps its last good map when a new one can't be built" {
+    var failing: testing.FailingAllocator = .init(testing.allocator, .{});
+    const allocator = failing.allocator();
+    var cache: CharacterOrderCache = .{};
+    defer cache.deinit(allocator);
+    _ = try cache.get(allocator, &.{.{ .name = "Amy" }});
+
+    failing.fail_index = failing.alloc_index;
+    try testing.expectError(error.OutOfMemory, cache.get(allocator, &.{.{ .name = "Zed" }}));
+    const order_map = try cache.get(allocator, &.{.{ .name = "Amy" }});
+    try testing.expectEqual(0, order_map.get("Amy"));
 }
 
 test "a group cycle skips excluded and closed characters" {

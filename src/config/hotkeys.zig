@@ -35,7 +35,7 @@ pub const Hotkeys = struct {
     pub const Wire = wire.Wire(Hotkeys);
 };
 
-/// Only what the profile saves; cycle state lives in hotkeys/membership.zig and hotkeys/cycling.zig.
+/// Only what the profile saves; where its cycle has got to is in hotkeys/cycling.zig's CycleState.
 pub const HotkeyGroup = struct {
     name: []const u8 = "",
     characters: std.ArrayList([]const u8) = .empty,
@@ -50,7 +50,7 @@ pub const HotkeyGroup = struct {
     temporary_membership: bool = false,
     /// Draws the group's name on its members' thumbnails.
     show_badge: bool = false,
-    /// Appends queued not-logged-in clients to the end of this group's cycle.
+    /// Adds clients at the login screen to the end of this group's cycle.
     include_not_logged_in: bool = false,
     /// Cycling stops at the first/last member instead of wrapping, refocusing it if focus has moved away.
     stop_at_ends: bool = false,
@@ -59,7 +59,7 @@ pub const HotkeyGroup = struct {
     /// The dialog's handle across renames and reorders; 0 until assigned (see config/patch.zig).
     id: u32 = 0,
 
-    pub const runtime_fields = .{"id"};
+    pub const runtime_fields = [_][]const u8{"id"};
 
     /// Fits "Hotkey Group " and any usize.
     pub const display_name_size = 40;
@@ -67,14 +67,14 @@ pub const HotkeyGroup = struct {
     pub const Wire = wire.Wire(HotkeyGroup);
 
     /// Its name, or English "Hotkey Group N" counting from 1 when unnamed; borrows from self or `buffer`.
-    pub fn displayName(self: HotkeyGroup, buffer: *[display_name_size]u8, index: usize) []const u8 {
+    pub fn displayName(self: *const HotkeyGroup, buffer: *[display_name_size]u8, index: usize) []const u8 {
         if (self.name.len > 0) return self.name;
         return std.mem.print(buffer, "Hotkey Group {}", .{index + 1}) catch unreachable;
     }
 
     /// A temporary group's members exist only while the app runs, so it's saved without them.
-    pub fn toWire(self: HotkeyGroup) Wire {
-        var saved = wire.toWire(HotkeyGroup, self);
+    pub fn toWire(self: *const HotkeyGroup) Wire {
+        var saved = wire.toWire(HotkeyGroup, self.*);
         if (self.temporary_membership) saved.characters = &.{};
         return saved;
     }

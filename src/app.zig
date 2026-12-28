@@ -20,6 +20,7 @@ const focus_mod = @import("control/focus.zig");
 const monitor_setups = @import("control/monitor_setups.zig");
 const restart = @import("control/restart.zig");
 const external_settings = @import("control/external_settings.zig");
+const taskbar_menu = @import("control/taskbar_menu.zig");
 const thumbnail_input = @import("control/thumbnail_input.zig");
 const tick_pace = @import("control/tick_pace.zig");
 const set = @import("thumbnail/set.zig");
@@ -50,6 +51,7 @@ const character_accounts_mod = @import("eve_settings/character_accounts.zig");
 const game_window_mod = @import("eve_settings/game_window.zig");
 const layout_copier_mod = @import("eve_settings/layout_copier.zig");
 const tray = @import("tray.zig");
+const notice = @import("tray/notice.zig");
 const install = @import("update/install.zig");
 const dialog_host = @import("dialog/dialog_host.zig");
 const schedule = @import("util/schedule.zig");
@@ -101,12 +103,12 @@ pub const Persistent = struct {
     /// Synced from Scout each tick.
     roster: roster_mod.Roster,
     /// Unique system and character colours.
-    auto_colors: auto_colors_mod.AutoColorStore,
+    auto_colors: auto_colors_mod.Store,
     exclusions: exclusions_mod.Exclusions,
     check_marks: exclusions_mod.Exclusions,
     /// So a client still loading through a profile switch is still corrected.
     auto_move: auto_move_mod.Verifier,
-    notifications: center.NotificationCenter = .{},
+    notifications: center.Center = .{},
     /// The pins and reports the Map Panel and Intel Panel show.
     intel: intel_mod.Intel = .{},
     /// List `notifications`' history and `intel`'s reports, and draw the map.
@@ -143,7 +145,7 @@ pub const App = struct {
     store: config.ProfileStore,
     global_settings: config.Global,
     character_ids: CharacterIds,
-    /// Its WinEvent hooks find it once start calls listenForEvents, after which App mustn't move.
+    /// The OS's window events find it once start calls listenForEvents, after which App mustn't move.
     scout: scout_mod.Scout,
     persistent: Persistent,
     rebuilt: Rebuilt = .{},
@@ -217,6 +219,7 @@ pub const App = struct {
         self.followClientLogFolders(self.scout.eveWindows());
         // Only the tick's syncs move and minimize clients that joined, so these, already running, stay put unless asked.
         self.persistent.auto_move.moveAllFor(.startup, &self.store.live, &self.global_settings, self.scout.eveWindows());
+        taskbar_menu.apply(self.allocator, &self.global_settings);
         self.wake();
     }
 
@@ -357,6 +360,7 @@ pub const App = struct {
         try self.adoptGlobalDraft(&draft_copy);
         monitor_setups.forgetDeleted(self, draft_copy.monitor_setups.items);
         external_settings.apply(self.allocator, self.io, &self.global_settings);
+        taskbar_menu.apply(self.allocator, &self.global_settings);
     }
 
     /// Restarts on `draft` and saves it; adopting leaves the replaced values in `draft`.
@@ -416,15 +420,8 @@ pub const App = struct {
     /// Applies the view mode in place: adds or removes the client list, and drops thumbnails for a mode without them, which populate remakes.
     pub fn followViewMode(self: *App) void {
         const thumbnail_set = self.rebuilt.thumbnail_set orelse return;
-        const view_mode = self.store.live.display.view_mode;
-        if (thumbnail_set.view_mode == view_mode) return;
-        thumbnail_set.followViewMode(view_mode);
-        if (!view_mode.showsClientList()) {
-            self.destroyListWindow();
-        } else if (self.rebuilt.list_window == null) {
-            self.createListWindow();
-        }
-        slog.info("Switched the thumbnails to view mode {s}", .{@tagName(view_mode)});
+        thumbnail_set.followViewMode(self.store.live.display.view_mode);
+        self.followListWindow();
     }
 
     pub fn tick(self: *App) void {
@@ -433,7 +430,7 @@ pub const App = struct {
         const should_force_scan = schedule.nextTickWouldBeLate(tick_start.elapsedSince(self.last_forced_scan), FORCED_SCAN_INTERVAL_MS, self.tick_interval_ms);
         if (should_force_scan) self.last_forced_scan = tick_start;
         if (self.tray_icon) |*icon| icon.retryIfMissing(tick_start);
-        // Checked each tick rather than on Save, so an alert still playing then can finish first.
+        // Checked once a second rather than on Save, so an alert still playing then can finish first.
         if (should_force_scan) alert_effects.releaseUnused(&self.store.live);
 
         var scout_result = self.scout.update(should_force_scan, self.store.saved.window_filters.items);
@@ -563,9 +560,9 @@ pub const App = struct {
         self.persistent.left_behind.checkIfDue(&self.notifier(), &self.persistent.exclusions, tick_start, self.tick_interval_ms);
     }
 
-    /// The Map Panel lists the Eve Stars account's characters, which needn't be running or in the profile.
+    /// A system's menu lists the Eve Stars account's characters, which needn't be running or in the profile.
     fn numberEveStarsCharacters(self: *App) void {
-        const destinations = &self.persistent.panels.map.destinations;
+        const destinations = &self.persistent.panels.destinations;
         if (!destinations.has_unnumbered_targets) return;
         destinations.has_unnumbered_targets = false;
         for (destinations.targets.slice()) |*target| {
@@ -604,6 +601,11 @@ pub const App = struct {
 
     fn togglePanel(self: *App, kind: panels_mod.Kind) void {
         self.persistent.panels.toggle(kind, self.panelContext(), self.panelPresence());
+    }
+
+    /// For the taskbar menu and links; the hotkeys and tray items toggle a panel.
+    pub fn openPanel(self: *App, kind: panels_mod.Kind) void {
+        self.persistent.panels.open(kind, self.panelContext(), self.panelPresence());
     }
 
     pub fn panelPresence(self: *const App) panel_look.Presence {
@@ -696,34 +698,21 @@ pub const App = struct {
             .roster = &self.persistent.roster,
         }, thumbnail_input.HANDLER);
         self.rebuilt.thumbnail_set = new_set;
-        if (new_set.view_mode.showsClientList()) self.createListWindow();
+        self.followListWindow();
         return new_set;
     }
 
-    fn createListWindow(self: *App) void {
-        self.rebuilt.list_window = list_view.ListWindow.init(self.panelContext(), PANEL_HOST, .{
+    fn followListWindow(self: *App) void {
+        list_view.followViewMode(&self.rebuilt.list_window, self.panelContext(), PANEL_HOST, .{
             .press = thumbnail_input.press,
             .release = thumbnail_input.release,
             .apply_hover_cursor = thumbnail_input.applyHoverCursor,
-        }) catch |err| {
-            slog.err("Failed to create list window: {}", .{err});
-            return;
-        };
-        const list_window = &self.rebuilt.list_window.?;
-        list_window.panel.attachOwner(list_window) catch |err| {
-            slog.err("Failed to link the list window to its list: {}", .{err});
-            list_window.deinit();
-            self.rebuilt.list_window = null;
-        };
-    }
-
-    fn destroyListWindow(self: *App) void {
-        if (self.rebuilt.list_window) |*list_window| list_window.deinit();
-        self.rebuilt.list_window = null;
+        });
     }
 
     pub fn destroyThumbnailSet(self: *App) void {
-        self.destroyListWindow();
+        if (self.rebuilt.list_window) |*list_window| list_window.deinit();
+        self.rebuilt.list_window = null;
         const old_set = self.rebuilt.thumbnail_set orelse return;
         self.rebuilt.thumbnail_set = null;
         old_set.deinit();
@@ -768,8 +757,8 @@ pub const App = struct {
                 .toggle_panel_click_through => self.persistent.panels.toggleClickThrough(self.panelContext()),
                 .return_to_last_app => launch.returnToLastApp(&self.focus.last_non_eve_foreground),
                 .previous_client => {
-                    const window = focus_mod.previousClient(self) orelse return slog.debug("Previous client hotkey pressed, but no other open client has had focus", .{});
-                    slog.info("Previous client hotkey pressed", .{});
+                    const window = focus_mod.previousClient(self) orelse return slog.debug("Previous client requested, but no other open client has had focus", .{});
+                    slog.info("Previous client requested", .{});
                     activation.activate(self, window);
                 },
                 .suspend_hotkeys => {
@@ -809,10 +798,7 @@ pub const App = struct {
         // Strict, so a mistyped name from a link or hotkey is refused rather than switching to the default.
         const loaded = try config.loadExistingProfile(self.allocator, self.io, new_profile_name);
         // Built before anything is torn down, so a failure here leaves the running profile intact.
-        const new_store = config.ProfileStore.init(loaded, self.io) catch |err| {
-            slog.err("Failed to set up profile '{s}': {}", .{ new_profile_name, err });
-            return err;
-        };
+        const new_store: config.ProfileStore = try .init(loaded, self.io);
 
         const profile_changed = !std.mem.eql(u8, self.store.live.profile_name, new_store.live.profile_name);
         if (profile_changed) self.persistent.auto_minimizer.reset();
@@ -912,6 +898,7 @@ fn runDialogRequest(request: dialog_host.Request) void {
         .live_profile_edited => |layout| app.onLiveProfileEdited(layout),
         .suspend_hotkeys_for_recording => if (app.rebuilt.hotkey_manager) |manager| manager.dialogSuspendHotkeys(),
         .resume_hotkeys_for_recording => if (app.rebuilt.hotkey_manager) |manager| manager.dialogResumeHotkeys(),
+        .window_closed => if (app.tray_icon) |*icon| notice.showOnce(icon, &app.global_settings, app.io),
         .quit => app.mailbox().requestQuit(),
     }
 }
@@ -921,7 +908,7 @@ fn runPanelRequest(request: panel_host.Request) void {
     const app = g_app orelse return;
     switch (request) {
         .activate => |window| activation.activate(app, window),
-        .show_system => |system| app.persistent.panels.map.showSystem(system),
+        .show_system => |system| app.persistent.panels.map.showSystem(app.panelContext(), system),
         .suspend_hotkeys => if (app.rebuilt.hotkey_manager) |manager| manager.typingSuspendHotkeys(),
         .resume_hotkeys => if (app.rebuilt.hotkey_manager) |manager| manager.typingResumeHotkeys(),
         .open_settings => |page| {

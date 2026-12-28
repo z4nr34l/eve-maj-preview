@@ -3,7 +3,7 @@ const std = @import("std");
 const fonts = @import("../platform/fonts.zig");
 
 /// Kept with the other setting types, though defined where platform/ can use it.
-pub const FontWeight = fonts.FontWeight;
+pub const FontWeight = fonts.Weight;
 /// Every font setting's default: the dialog's bundled face, so all text matches it.
 pub const DEFAULT_FONT = fonts.UI_FACE;
 /// Every font setting's default size: the dialog's body text size.
@@ -50,7 +50,7 @@ pub const ClickTrigger = enum {
     mouse_up,
 };
 
-/// System cursor shown while hovering a thumbnail; `default` leaves the window class's arrow in place.
+/// The cursor shown over a thumbnail or the client list; `default` leaves the window's own arrow in place.
 pub const HoverCursor = enum {
     default,
     hand,
@@ -72,12 +72,12 @@ pub const TextPosition = enum {
 };
 
 /// What the Map Panel's markers show.
-pub const MapMetric = enum { security, ship_kills, pod_kills, npc_kills, npc_delta, jumps, sovereignty, faction_warfare };
+pub const MapMetric = enum { security, ship_kills, pod_kills, npc_kills, npc_delta, jumps, sovereignty, adm, faction_warfare };
 /// How far from the nearest client the Intel Panel lists reports.
 pub const IntelRange = enum { one_jump, five_jumps, ten_jumps, all };
 /// How routes sent from the Map Panel are planned, as the game's autopilot words it.
 pub const RoutePreference = enum { shorter, safer, less_secure };
-/// How far back the map's kills and jumps reach, past Hour with an Eve Stars token.
+/// How far back the map's kills and jumps reach; longer than an hour needs an Eve Stars token.
 pub const TrafficSpan = enum { hour, day, week };
 
 /// A character's own choice of live or blank thumbnail.

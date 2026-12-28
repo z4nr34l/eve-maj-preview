@@ -6,6 +6,7 @@ const edid = @import("edid.zig");
 const monitor_id = @import("../monitor_id.zig");
 const window_id = @import("../window_id.zig");
 const displays = @import("displays.zig");
+const handles = @import("handles.zig");
 const geometry = @import("../../util/geometry.zig");
 
 const MonitorId = monitor_id.MonitorId;
@@ -16,7 +17,7 @@ pub const PIXELS_PER_POINT = 1;
 pub const LISTS_IN_EVE_ORDER = false;
 
 pub fn forWindow(window: WindowId) ?MonitorId {
-    return idOf(displays.forRect(displays.windowRect(window.toInt()) orelse return null) orelse return null);
+    return idOf(displays.forRect(displays.windowRect(handles.windowOf(window)) orelse return null) orelse return null);
 }
 
 pub fn nearestTo(point: geometry.Point) ?MonitorId {
@@ -24,7 +25,7 @@ pub fn nearestTo(point: geometry.Point) ?MonitorId {
 }
 
 pub fn rect(monitor: MonitorId) ?geometry.Rect {
-    return (displays.find(monitor.toInt()) orelse return null).rect;
+    return (displays.find(handles.monitorNameOf(monitor)) orelse return null).rect;
 }
 
 pub fn pixelSize(monitor: MonitorId) ?geometry.Size {
@@ -38,7 +39,7 @@ pub fn workRect(monitor: MonitorId) ?geometry.Rect {
 /// From its EDID, else XRandR's name for it, usually the port's.
 pub fn name(monitor: MonitorId, buffer: *[monitor_id.NAME_CAPACITY]u8) ?[]const u8 {
     const connection = connection_mod.current() orelse return "";
-    const found = displays.find(monitor.toInt()) orelse return null;
+    const found = displays.find(handles.monitorNameOf(monitor)) orelse return null;
     if (found.output) |output| {
         if (connection.outputProperty(output, connection.atoms.edid)) |found_property| {
             var property = found_property;
@@ -84,5 +85,5 @@ fn copyInto(buffer: *[monitor_id.NAME_CAPACITY]u8, monitor_name: []const u8) []c
 }
 
 fn idOf(monitor: displays.Monitor) MonitorId {
-    return .fromInt(monitor.name);
+    return handles.monitorIdOf(monitor.name);
 }

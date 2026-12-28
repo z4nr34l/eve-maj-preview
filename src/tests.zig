@@ -2,7 +2,7 @@
 const builtin = @import("builtin");
 
 test {
-    _ = @import("activity/laser_glyphs.zig");
+    _ = @import("activity/trend_mark.zig");
     _ = @import("activity/lasers.zig");
     _ = @import("activity/lines.zig");
     _ = @import("activity/ores.zig");
@@ -45,6 +45,8 @@ test {
     _ = @import("config/import/own.zig");
     _ = @import("config/import/values.zig");
     _ = @import("config/key_list.zig");
+    _ = @import("config/map_colors.zig");
+    _ = @import("config/map_palettes.zig");
     _ = @import("config/migrate.zig");
     _ = @import("config/monitor_setups.zig");
     _ = @import("config/notifications.zig");
@@ -65,15 +67,15 @@ test {
     _ = @import("control/restart_plan.zig");
     _ = @import("control/setup_watch.zig");
     _ = @import("control/tick_pace.zig");
-    _ = @import("control/windows/waking_messages.zig");
-    _ = @import("control/x11/waking_events.zig");
     _ = @import("dialog/knots/color_convert.zig");
     _ = @import("dialog/knots/labels.zig");
     _ = @import("dialog/knots/release_notes.zig");
     _ = @import("dialog/knots/reorder_math.zig");
     _ = @import("dialog/knots/screen_math.zig");
+    _ = @import("dialog/knots/search.zig");
     _ = @import("dialog/knots/selection.zig");
     _ = @import("dialog/knots/session.zig");
+    _ = @import("dialog/knots/status.zig");
     _ = @import("dialog/tools/region_math.zig");
     _ = @import("dialog/tools/settings_lock.zig");
     _ = @import("dialog/tools/settings_profiles.zig");
@@ -111,6 +113,7 @@ test {
     _ = @import("map/activity.zig");
     _ = @import("map/campaigns.zig");
     _ = @import("map/constellation_split.zig");
+    _ = @import("map/dividers.zig");
     _ = @import("map/evestars.zig");
     _ = @import("map/faction_warfare.zig");
     _ = @import("map/holder_colors.zig");
@@ -118,15 +121,22 @@ test {
     _ = @import("map/intel.zig");
     _ = @import("map/intel_pins.zig");
     _ = @import("map/jump_range.zig");
+    _ = @import("map/jump_tree.zig");
     _ = @import("map/layout.zig");
+    _ = @import("map/linked_names.zig");
     _ = @import("map/markers.zig");
     _ = @import("map/nearest.zig");
     _ = @import("map/overview.zig");
+    _ = @import("map/packing.zig");
+    _ = @import("map/pilots.zig");
+    _ = @import("map/range_view.zig");
     _ = @import("map/search.zig");
     _ = @import("map/security.zig");
+    _ = @import("map/sov_hubs.zig");
     _ = @import("map/stats.zig");
     _ = @import("map/storms.zig");
     _ = @import("map/system_links.zig");
+    _ = @import("map/system_map.zig");
     _ = @import("map/system_names.zig");
     _ = @import("map/universe.zig");
     _ = @import("map/wormholes.zig");
@@ -142,12 +152,12 @@ test {
     _ = @import("notifications/template.zig");
     _ = @import("notifications/worker.zig");
     _ = @import("panels/click_through.zig");
+    _ = @import("panels/destinations.zig");
     _ = @import("panels/glyphs.zig");
     _ = @import("panels/history_look.zig");
     _ = @import("panels/intel_look.zig");
     _ = @import("panels/list_look.zig");
     _ = @import("panels/map/coloring.zig");
-    _ = @import("panels/map/destinations.zig");
     _ = @import("panels/map/look.zig");
     _ = @import("panels/map/marks.zig");
     _ = @import("panels/map/menu.zig");
@@ -165,6 +175,7 @@ test {
     _ = @import("panels/panel_menu_look.zig");
     _ = @import("panels/popup_look.zig");
     _ = @import("panels/segmented.zig");
+    _ = @import("panels/system_menu.zig");
     _ = @import("panels/title_bar.zig");
     _ = @import("performance/plan.zig");
     _ = @import("platform/atomic_file.zig");
@@ -200,13 +211,14 @@ test {
     _ = @import("platform/windows/process_arguments.zig");
     _ = @import("platform/windows/process_usage.zig");
     _ = @import("platform/windows/tcp_connections.zig");
-    _ = @import("platform/windows/win32.zig");
+    _ = @import("platform/windows/waking_messages.zig");
     _ = @import("platform/x11/client_process.zig");
     _ = @import("platform/x11/cut_out.zig");
     _ = @import("platform/x11/edid.zig");
     _ = @import("platform/x11/event_decoder.zig");
     _ = @import("platform/x11/keysyms.zig");
     _ = @import("platform/x11/resources.zig");
+    _ = @import("platform/x11/waking_events.zig");
     _ = @import("protocol/url.zig");
     _ = @import("thumbnail/draw.zig");
     _ = @import("thumbnail/look.zig");
@@ -214,6 +226,7 @@ test {
     _ = @import("travel/stragglers.zig");
     _ = @import("tray/menu.zig");
     _ = @import("tray/menu_layout.zig");
+    _ = @import("tray/notice.zig");
     _ = @import("update/changelog.zig");
     _ = @import("update/release.zig");
     _ = @import("update/signature.zig");
@@ -250,6 +263,7 @@ test {
         _ = @import("platform/linux/process_arguments.zig");
         _ = @import("platform/linux/sound_player.zig");
         _ = @import("platform/linux/speech.zig");
+        _ = @import("platform/x11/handles.zig");
     }
     // These call what only macOS has.
     if (builtin.target.os.tag == .macos) {

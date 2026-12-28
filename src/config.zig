@@ -20,6 +20,7 @@ const chat_alerts_mod = @import("config/chat_alerts.zig");
 const thumbnail_mod = @import("config/thumbnail.zig");
 const display_mod = @import("config/display.zig");
 const panels = @import("config/panels.zig");
+const map_colors = @import("config/map_colors.zig");
 const intel_mod = @import("config/intel.zig");
 const behavior = @import("config/behavior.zig");
 const monitor_setups = @import("config/monitor_setups.zig");
@@ -78,7 +79,7 @@ pub const SystemColor = system_colors_mod.SystemColor;
 pub const HotkeyGroup = hotkeys_mod.HotkeyGroup;
 pub const ThumbnailSpace = spaces.ThumbnailSpace;
 pub const CopyRule = copy_rules_mod.CopyRule;
-pub const migrateProfileJson = migrate.profile;
+pub const upgradeProfileJson = migrate.upgradeProfile;
 pub const migrateProfileChatlog = migrate.profileChatlog;
 pub const Chatlog = chatlog.Chatlog;
 pub const Combat = activity.Combat;
@@ -109,6 +110,7 @@ pub const Display = display_mod.Display;
 pub const ListView = panels.ListView;
 pub const HistoryPanel = panels.HistoryPanel;
 pub const MapPanel = panels.MapPanel;
+pub const MapColors = map_colors.MapColors;
 pub const IntelPanel = panels.IntelPanel;
 pub const Intel = intel_mod.Intel;
 pub const Timer = behavior.Timer;
@@ -127,7 +129,7 @@ pub const SetupPlaces = setup_places_mod.SetupPlaces;
 
 pub const PROFILE_FORMAT_IDENTIFIER = "eve-maj-preview";
 /// Bumped only for schema changes needing a migration, independent of the release version; see config/migrate.zig and Config.fromWire.
-pub const PROFILE_FORMAT_VERSION: u32 = migrate.TEXT_SECTIONS_VERSION;
+pub const PROFILE_FORMAT_VERSION: u32 = migrate.TREND_VERSION;
 
 pub const ShownColors = struct {
     system_name_color: u32,
@@ -198,7 +200,7 @@ pub const Config = struct {
     /// While Global.hide_character_names is on, the roster's stand-ins, set by the app; null shows names.
     name_book: ?*const name_book_mod.NameBook = null,
 
-    pub const runtime_fields = .{ "allocator", "profile_name", "is_simple_mode", "name_book" };
+    pub const runtime_fields = [_][]const u8{ "allocator", "profile_name", "is_simple_mode", "name_book" };
 
     /// A profile without a windowFilters key gets the EVE filter; an empty list stays empty.
     pub const wire_defaults = .{
@@ -240,7 +242,7 @@ pub const Config = struct {
 
     /// Unlike loadProfile, fails on a file that isn't JSON instead of falling back to defaults.
     pub fn buildConfigFromJson(allocator: std.mem.Allocator, json_text: []const u8, profile_name: []const u8) !Config {
-        const parsed = try wire.parseMigrated(Config.Wire, allocator, json_text, migrate.profile);
+        const parsed = try wire.parseMigrated(Config.Wire, allocator, json_text, migrate.upgradeProfile);
         defer parsed.deinit();
 
         var config: Config = try .fromWire(parsed.value, allocator, profile_name);
@@ -491,7 +493,7 @@ pub const Config = struct {
         return self.thumbnail.combat_text.shown or (self.display.view_mode.showsClientList() and (list_view.show_incoming_dps or list_view.show_outgoing_dps));
     }
 
-    /// Its rate is shown, or Laser Idle or Mining Stopped would fire.
+    /// Its rate is shown, or Mining Idle or Mining Stopped would fire.
     pub fn tracksMining(self: *const Config) bool {
         const notifications = &self.notifications;
         const has_alerts = self.showsGameAlerts() and (notifications.alertFor(.mining_idle).enabled or notifications.alertFor(.mining_stopped).enabled);
@@ -530,7 +532,7 @@ pub const Config = struct {
         self.allocator.free(self.profile_name);
     }
 
-    /// For Hide Names in Logs: its characters may not be running, so the scout hasn't hidden them yet.
+    /// For Hide Names in Logs: the profile's characters may not be running, so the scout may not have hidden them yet.
     pub fn hideCharacterNamesInLog(self: *const Config) void {
         for (self.characters.items) |character| log.hideName(.character, character.name);
         for (self.hotkey_groups.items) |group| {
@@ -619,6 +621,19 @@ test "a saved window carries its size only while restoresSize is on" {
     try testing.expectEqual(null, config.savedWindow("Delta"));
 }
 
+test "a character's saved position and window are pulled back within what a screen can have" {
+    var config = try testConfig(
+        \\{"characters": [{"name": "Alpha", "position": {"x": 2147483647, "y": -2147483648},
+        \\ "windowPosition": {"x": 40000, "y": 0}, "windowSize": {"width": 2147483647, "height": -5}}]}
+    );
+    defer config.deinit();
+
+    const alpha = config.findCharacterConst("Alpha").?;
+    try testing.expectEqual(Position{ .x = 32767, .y = -32768 }, alpha.position);
+    try testing.expectEqual(Position{ .x = 32767, .y = 0 }, alpha.window_position);
+    try testing.expectEqual(WindowSize{ .width = 65535, .height = 1 }, alpha.window_size);
+}
+
 test "a character's preview choice overrides the profile's, and Default follows it" {
     var config = try testConfig(
         \\{"thumbnail": {"showLivePreview": false, "blankThumbnailColor": "0xFF102030", "blankDimsBorder": false},
@@ -702,7 +717,7 @@ test "a tracker runs for the shown client list's rate without the thumbnails' ov
     try testing.expect(config.tracksMining());
 }
 
-test "the mining tracker runs for Laser Idle or Mining Stopped with no rate shown" {
+test "the mining tracker runs for Mining Idle or Mining Stopped with no rate shown" {
     var config = try testConfig(
         \\{"formatVersion": 9, "notifications": {"typeConfigs": {"MiningStopped": {"enabled": false}}}}
     );

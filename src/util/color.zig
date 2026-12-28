@@ -17,7 +17,7 @@ const Candidate = struct { rgb: u32, lab: Oklab };
 
 const DistinctPalette = struct {
     candidates: [MAX_DISTINCT_CANDIDATES]Candidate,
-    count: usize,
+    candidate_count: usize,
 };
 
 /// Names mapped to colors that stay fixed once assigned, least recently seen first; persistence is the owner's job (see `is_dirty`).
@@ -96,7 +96,7 @@ pub fn withAlpha(rgb: u32, alpha: u8) u32 {
     return (@as(u32, alpha) << 24) | (rgb & 0x00FF_FFFF);
 }
 
-/// For layered windows, which are presented premultiplied; valid only when drawing onto an already-transparent buffer.
+/// For transparent overlays, which are presented premultiplied; the result replaces the pixel under it rather than blending with it.
 pub fn premultiplyAlpha(color: u32) u32 {
     const alpha = (color >> 24) & 0xFF;
     if (alpha == 255) return color;
@@ -171,9 +171,27 @@ pub fn oklchToRgb(lightness: f32, chroma: f32, hue_degrees: f32) ?u32 {
     return (linearToSrgbByte(red) << 16) | (linearToSrgbByte(green) << 8) | linearToSrgbByte(blue);
 }
 
+pub fn srgbByteToLinear(byte: u32) f32 {
+    const encoded = @as(f32, @floatFromInt(byte & 0xFF)) / 255.0;
+    return if (encoded <= 0.04045) encoded / 12.92 else std.math.pow(f32, (encoded + 0.055) / 1.055, 2.4);
+}
+
+pub fn linearToSrgbByte(linear: f32) u32 {
+    const clamped = std.math.clamp(linear, 0.0, 1.0);
+    const encoded = if (clamped <= 0.0031308) clamped * 12.92 else 1.055 * std.math.pow(f32, clamped, 1.0 / 2.4) - 0.055;
+    return @intFromFloat(@round(encoded * 255.0));
+}
+
+pub fn oklabDistance(first: Oklab, second: Oklab) f32 {
+    const delta_l = first.l - second.l;
+    const delta_a = first.a - second.a;
+    const delta_b = first.b - second.b;
+    return @sqrt(delta_l * delta_l + delta_a * delta_a + delta_b * delta_b);
+}
+
 /// The palette colour (0xRRGGBB) farthest in OKLab from all of `taken`; `seed_string` picks the start and breaks ties, so it's deterministic.
 fn pickDistinctColor(seed_string: []const u8, taken: []const u32) u32 {
-    const candidates = DISTINCT_PALETTE.candidates[0..DISTINCT_PALETTE.count];
+    const candidates = DISTINCT_PALETTE.candidates[0..DISTINCT_PALETTE.candidate_count];
     const count = candidates.len;
 
     var taken_labs: [MAX_DISTINCT_TAKEN]Oklab = undefined;
@@ -200,36 +218,18 @@ fn pickDistinctColor(seed_string: []const u8, taken: []const u32) u32 {
 /// Comptime only: drops the hue/lightness/chroma steps that fall outside sRGB.
 fn buildDistinctPalette() DistinctPalette {
     @setEvalBranchQuota(1_000_000);
-    var palette: DistinctPalette = .{ .candidates = undefined, .count = 0 };
+    var palette: DistinctPalette = .{ .candidates = undefined, .candidate_count = 0 };
     for (0..DISTINCT_HUE_STEPS) |hue_step| {
         const hue = @as(f32, @floatFromInt(hue_step)) * (360.0 / @as(f32, DISTINCT_HUE_STEPS));
         for (DISTINCT_LIGHTNESS) |lightness| {
             for (DISTINCT_CHROMA) |chroma| {
                 const rgb = oklchToRgb(lightness, chroma, hue) orelse continue;
-                palette.candidates[palette.count] = .{ .rgb = rgb, .lab = rgbToOklab(rgb) };
-                palette.count += 1;
+                palette.candidates[palette.candidate_count] = .{ .rgb = rgb, .lab = rgbToOklab(rgb) };
+                palette.candidate_count += 1;
             }
         }
     }
     return palette;
-}
-
-fn srgbByteToLinear(byte: u32) f32 {
-    const encoded = @as(f32, @floatFromInt(byte & 0xFF)) / 255.0;
-    return if (encoded <= 0.04045) encoded / 12.92 else std.math.pow(f32, (encoded + 0.055) / 1.055, 2.4);
-}
-
-fn linearToSrgbByte(linear: f32) u32 {
-    const clamped = std.math.clamp(linear, 0.0, 1.0);
-    const encoded = if (clamped <= 0.0031308) clamped * 12.92 else 1.055 * std.math.pow(f32, clamped, 1.0 / 2.4) - 0.055;
-    return @intFromFloat(@round(encoded * 255.0));
-}
-
-fn oklabDistance(x: Oklab, y: Oklab) f32 {
-    const delta_l = x.l - y.l;
-    const delta_a = x.a - y.a;
-    const delta_b = x.b - y.b;
-    return @sqrt(delta_l * delta_l + delta_a * delta_a + delta_b * delta_b);
 }
 
 const testing = std.testing;

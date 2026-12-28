@@ -151,7 +151,7 @@ fn roster(window: *Window, context: *ui.Frame, profile: ProfileRef, selected_ind
         try ruleRow(window, context, &rules[lifted], lifted, try order.liftedStyle(context, list.rowsKey(), roster_mod.rowStyle(lifted == selected_index)));
     }
     if (try list.close(context, .{ .add_label = "Add Rule" }) == .add) addRule(window, profile);
-    if (window.widgets.reorderFinish(context, RULE_ROW_KEY, rules.len)) |moved| profile.move("copy_rules", moved.from, moved.before);
+    if (window.widgets.reorderFinish(context, RULE_ROW_KEY, rules.len)) |moved| profile.move("copy_rules", moved.from_index, moved.before_index);
 }
 
 /// `lifted_style` while it's being dragged, otherwise the roster's own.

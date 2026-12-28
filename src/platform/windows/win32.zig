@@ -7,6 +7,7 @@ pub const BOOL = c_int;
 pub const BYTE = u8;
 pub const WORD = u16;
 pub const DWORD = u32;
+pub const ULONG = u32;
 pub const UINT = c_uint;
 pub const LONG = i32;
 pub const HRESULT = i32;
@@ -23,6 +24,13 @@ pub const HBRUSH = *opaque {};
 pub const HMENU = *opaque {};
 pub const HFONT = *opaque {};
 pub const HBITMAP = *opaque {};
+/// Any GDI object, which SelectObject and DeleteObject take; see gdiObject.
+pub const HGDIOBJ = *opaque {};
+pub const HGLOBAL = *opaque {};
+/// FindFirstFileW's search, which FindClose closes rather than CloseHandle.
+pub const HFINDFILE = *opaque {};
+/// IcmpCreateFile's, which IcmpCloseHandle closes rather than CloseHandle.
+pub const HICMP = *opaque {};
 pub const HTHUMBNAIL = *opaque {};
 pub const HMODULE = HINSTANCE;
 pub const HKEY = *opaque {};
@@ -57,6 +65,7 @@ pub const WM_ERASEBKGND = 0x0014;
 pub const WM_NCHITTEST = 0x0084;
 /// lParam is an NCCALCSIZE_PARAMS when wParam is TRUE.
 pub const WM_NCCALCSIZE = 0x0083;
+pub const WM_NCACTIVATE = 0x0086;
 pub const WM_NCLBUTTONDOWN = 0x00A1;
 /// wParam is the WM_NCHITTEST result under the cursor; sent without CS_DBLCLKS.
 pub const WM_NCLBUTTONDBLCLK = 0x00A3;
@@ -134,10 +143,11 @@ pub const DWM_TNP_RECTDESTINATION = 0x1;
 pub const DWM_TNP_SOURCECLIENTAREAONLY = 0x10;
 
 pub const INVALID_HANDLE_VALUE: HANDLE = @ptrFromInt(@as(usize, @bitCast(@as(isize, -1))));
-pub const FILE_NOTIFY_CHANGE_FILE_NAME = 0x00000001;
-pub const WAIT_OBJECT_0 = 0x00000000;
-pub const WAIT_ABANDONED = 0x00000080;
-pub const WAIT_TIMEOUT = 0x00000102;
+
+/// For a handle type of its own, which can't be compared with INVALID_HANDLE_VALUE.
+pub fn isInvalidHandle(handle: *const anyopaque) bool {
+    return handle == INVALID_HANDLE_VALUE;
+}
 
 pub const HWND_TOPMOST: HWND = @ptrFromInt(@as(usize, @bitCast(@as(isize, -1))));
 pub const HWND_NOTOPMOST: HWND = @ptrFromInt(@as(usize, @bitCast(@as(isize, -2))));
@@ -164,20 +174,9 @@ pub const IDC_SIZEALL: LPCSTR = @ptrFromInt(32646);
 pub const IDC_HAND: LPCSTR = @ptrFromInt(32649);
 pub const IDC_HELP: LPCSTR = @ptrFromInt(32651);
 
-pub const ERROR_ALREADY_EXISTS = 183;
-
-pub const INFINITE = 0xFFFFFFFF;
-
-pub const HKEY_CURRENT_USER: HKEY = @ptrFromInt(0x80000001);
-pub const KEY_WRITE: DWORD = 0x20006;
-pub const REG_SZ: DWORD = 1;
-pub const RRF_RT_REG_SZ: DWORD = 0x00000002;
-pub const REG_OPTION_NON_VOLATILE: DWORD = 0;
-pub const ERROR_SUCCESS: LONG = 0;
-const ERROR_ACCESS_DENIED: LONG = 5;
-pub const ERROR_FILE_NOT_FOUND: LONG = 2;
-
 pub const POINT = geometry.Point;
+pub const RECT = geometry.Rect;
+pub const SIZE = geometry.Size;
 
 pub const TME_LEAVE = 0x00000002;
 /// With TME_LEAVE, for WM_NCMOUSELEAVE instead.
@@ -216,7 +215,6 @@ pub const KBDLLHOOKSTRUCT = extern struct {
 pub const LLKHF_EXTENDED: DWORD = 0x01;
 /// nCode value meaning a WH_KEYBOARD_LL/WH_MOUSE_LL hook must process the event.
 pub const HC_ACTION: c_int = 0;
-pub const RECT = geometry.Rect;
 
 /// The rectangle every monitor fits in, in physical pixels.
 pub fn virtualScreenRect() RECT {
@@ -339,6 +337,7 @@ pub const MB_OK = 0x00000000;
 pub const MB_ICONERROR = 0x00000010;
 pub extern "user32" fn MessageBoxA(hWnd: ?HWND, lpText: [*:0]const u8, lpCaption: [*:0]const u8, uType: UINT) callconv(.c) c_int;
 
+pub const ERROR_ALREADY_EXISTS = 183;
 pub extern "kernel32" fn CreateMutexW(lpMutexAttributes: ?*anyopaque, bInitialOwner: BOOL, lpName: [*:0]const u16) callconv(.c) ?HANDLE;
 pub extern "kernel32" fn GetLastError() callconv(.c) DWORD;
 pub extern "kernel32" fn SetLastError(dwErrCode: DWORD) callconv(.c) void;
@@ -361,7 +360,6 @@ pub const EXCEPTION_CONTINUE_SEARCH: LONG = 0;
 pub const TopLevelExceptionFilter = *const fn (*EXCEPTION_POINTERS) callconv(.c) LONG;
 pub extern "kernel32" fn SetUnhandledExceptionFilter(lpTopLevelExceptionFilter: ?TopLevelExceptionFilter) callconv(.c) ?TopLevelExceptionFilter;
 
-pub const ULONG = u32;
 /// Sees first-chance exceptions before Zig's handler rethrows them as a breakpoint, so only it can log the real fault address.
 pub extern "kernel32" fn AddVectoredExceptionHandler(First: ULONG, Handler: ?TopLevelExceptionFilter) callconv(.c) ?*anyopaque;
 
@@ -372,6 +370,11 @@ pub const EXCEPTION_STACK_OVERFLOW: DWORD = 0xc00000fd;
 
 pub extern "kernel32" fn GetCurrentProcess() callconv(.c) HANDLE;
 pub extern "kernel32" fn GetCurrentProcessId() callconv(.c) DWORD;
+pub extern "kernel32" fn GetCurrentThreadId() callconv(.c) DWORD;
+pub extern "kernel32" fn GetCurrentThread() callconv(.c) HANDLE;
+pub extern "kernel32" fn SetThreadPriority(hThread: HANDLE, nPriority: c_int) callconv(.c) BOOL;
+pub const THREAD_PRIORITY_TIME_CRITICAL: c_int = 15;
+
 pub extern "kernel32" fn CreateFileW(
     lpFileName: [*:0]const u16,
     dwDesiredAccess: DWORD,
@@ -410,6 +413,15 @@ pub extern "dbghelp" fn MiniDumpWriteDump(
 ) callconv(.c) BOOL;
 
 pub extern "kernel32" fn SetCurrentDirectoryA(lpPathName: LPCSTR) callconv(.c) BOOL;
+
+pub const HKEY_CURRENT_USER: HKEY = @ptrFromInt(0x80000001);
+pub const KEY_WRITE: DWORD = 0x20006;
+pub const REG_SZ: DWORD = 1;
+pub const RRF_RT_REG_SZ: DWORD = 0x00000002;
+pub const REG_OPTION_NON_VOLATILE: DWORD = 0;
+pub const ERROR_SUCCESS: LONG = 0;
+pub const ERROR_FILE_NOT_FOUND: LONG = 2;
+pub const ERROR_ACCESS_DENIED: LONG = 5;
 pub extern "advapi32" fn RegCreateKeyExA(
     hKey: HKEY,
     lpSubKey: LPCSTR,
@@ -448,14 +460,11 @@ pub extern "advapi32" fn RegGetValueA(
 pub extern "advapi32" fn RegCloseKey(hKey: HKEY) callconv(.c) LONG;
 pub extern "advapi32" fn RegDeleteValueA(hKey: HKEY, lpValueName: ?LPCSTR) callconv(.c) LONG;
 pub extern "advapi32" fn RegDeleteTreeA(hKey: HKEY, lpSubKey: ?LPCSTR) callconv(.c) LONG;
+
 pub extern "user32" fn BringWindowToTop(hWnd: HWND) callconv(.c) BOOL;
 pub extern "user32" fn SetFocus(hWnd: HWND) callconv(.c) ?HWND;
 pub extern "user32" fn GetWindowPlacement(hWnd: HWND, lpwndpl: *WINDOWPLACEMENT) callconv(.c) BOOL;
 pub extern "user32" fn AttachThreadInput(idAttach: DWORD, idAttachTo: DWORD, fAttach: BOOL) callconv(.c) BOOL;
-pub extern "kernel32" fn GetCurrentThreadId() callconv(.c) DWORD;
-pub extern "kernel32" fn GetCurrentThread() callconv(.c) HANDLE;
-pub extern "kernel32" fn SetThreadPriority(hThread: HANDLE, nPriority: c_int) callconv(.c) BOOL;
-pub const THREAD_PRIORITY_TIME_CRITICAL: c_int = 15;
 pub extern "user32" fn IsWindow(hWnd: HWND) callconv(.c) BOOL;
 pub extern "user32" fn IsIconic(hWnd: HWND) callconv(.c) BOOL;
 pub extern "user32" fn IsZoomed(hWnd: HWND) callconv(.c) BOOL;
@@ -484,20 +493,19 @@ pub extern "user32" fn GetDC(hWnd: ?HWND) callconv(.c) ?HDC;
 pub extern "user32" fn ReleaseDC(hWnd: ?HWND, hDC: HDC) callconv(.c) c_int;
 pub extern "user32" fn LoadCursorA(hInstance: ?HINSTANCE, lpCursorName: LPCSTR) callconv(.c) ?HCURSOR;
 pub extern "user32" fn SetCursor(hCursor: ?HCURSOR) callconv(.c) ?HCURSOR;
+pub const LWA_ALPHA = 0x00000002;
 pub extern "user32" fn SetLayeredWindowAttributes(hwnd: HWND, crKey: DWORD, bAlpha: BYTE, dwFlags: DWORD) callconv(.c) BOOL;
 pub extern "user32" fn GetLayeredWindowAttributes(hwnd: HWND, pcrKey: ?*DWORD, pbAlpha: ?*BYTE, pdwFlags: ?*DWORD) callconv(.c) BOOL;
-pub extern "user32" fn UpdateLayeredWindow(
-    hWnd: HWND,
-    hdcDst: ?HDC,
-    pptDst: ?*POINT,
-    psize: ?*SIZE,
-    hdcSrc: ?HDC,
-    pptSrc: ?*POINT,
-    crKey: DWORD,
-    pblend: ?*const BLENDFUNCTION,
-    dwFlags: DWORD,
-) callconv(.c) BOOL;
-/// UpdateLayeredWindow, with `prcDirty` limiting what's copied and recomposited.
+pub const ULW_ALPHA = 0x00000002;
+pub const AC_SRC_OVER = 0x00;
+pub const AC_SRC_ALPHA = 0x01;
+pub const BLENDFUNCTION = extern struct {
+    BlendOp: BYTE,
+    BlendFlags: BYTE,
+    SourceConstantAlpha: BYTE,
+    AlphaFormat: BYTE,
+};
+/// `prcDirty` limits what's copied and recomposited.
 pub extern "user32" fn UpdateLayeredWindowIndirect(hWnd: HWND, pULWInfo: *const UPDATELAYEREDWINDOWINFO) callconv(.c) BOOL;
 pub const UPDATELAYEREDWINDOWINFO = extern struct {
     cbSize: DWORD,
@@ -586,6 +594,7 @@ pub const KEYEVENTF_KEYUP: DWORD = 0x0002;
 
 pub const LSFW_LOCK: UINT = 1;
 pub const LSFW_UNLOCK: UINT = 2;
+pub extern "user32" fn AllowSetForegroundWindow(dwProcessId: DWORD) callconv(.c) BOOL;
 pub extern "user32" fn LockSetForegroundWindow(uLockCode: UINT) callconv(.c) BOOL;
 /// Only for focus_grant.zig's foreground-lock workaround; real hotkeys go through the low-level hooks.
 pub extern "user32" fn RegisterHotKey(hWnd: ?HWND, id: c_int, fsModifiers: UINT, vk: UINT) callconv(.c) BOOL;
@@ -626,6 +635,7 @@ pub extern "user32" fn SetWindowsHookExA(idHook: c_int, lpfn: HOOKPROC, hmod: ?H
 pub extern "user32" fn UnhookWindowsHookEx(hhk: HHOOK) callconv(.c) BOOL;
 pub extern "user32" fn CallNextHookEx(hhk: ?HHOOK, nCode: c_int, wParam: WPARAM, lParam: LPARAM) callconv(.c) LRESULT;
 
+pub const FILE_NOTIFY_CHANGE_FILE_NAME = 0x00000001;
 pub extern "kernel32" fn FindFirstChangeNotificationW(
     lpPathName: [*:0]const u16,
     bWatchSubtree: BOOL,
@@ -633,6 +643,11 @@ pub extern "kernel32" fn FindFirstChangeNotificationW(
 ) callconv(.c) HANDLE;
 pub extern "kernel32" fn FindNextChangeNotification(hChangeHandle: HANDLE) callconv(.c) BOOL;
 pub extern "kernel32" fn FindCloseChangeNotification(hChangeHandle: HANDLE) callconv(.c) BOOL;
+
+pub const INFINITE = 0xFFFFFFFF;
+pub const WAIT_OBJECT_0 = 0x00000000;
+pub const WAIT_ABANDONED = 0x00000080;
+pub const WAIT_TIMEOUT = 0x00000102;
 pub extern "kernel32" fn WaitForSingleObject(hHandle: HANDLE, dwMilliseconds: DWORD) callconv(.c) DWORD;
 pub extern "kernel32" fn CreateEventA(lpEventAttributes: ?*anyopaque, bManualReset: BOOL, bInitialState: BOOL, lpName: ?LPCSTR) callconv(.c) ?HANDLE;
 pub extern "kernel32" fn SetEvent(hEvent: HANDLE) callconv(.c) BOOL;
@@ -654,10 +669,11 @@ pub const WIN32_FIND_DATAW = extern struct {
     cAlternateFileName: [14]u16,
 };
 
+pub const ERROR_NO_MORE_FILES = 18;
 /// Filters by a name pattern such as "Local_*.txt".
-pub extern "kernel32" fn FindFirstFileW(lpFileName: [*:0]const u16, lpFindFileData: *WIN32_FIND_DATAW) callconv(.c) HANDLE;
-pub extern "kernel32" fn FindNextFileW(hFindFile: HANDLE, lpFindFileData: *WIN32_FIND_DATAW) callconv(.c) BOOL;
-pub extern "kernel32" fn FindClose(hFindFile: HANDLE) callconv(.c) BOOL;
+pub extern "kernel32" fn FindFirstFileW(lpFileName: [*:0]const u16, lpFindFileData: *WIN32_FIND_DATAW) callconv(.c) HFINDFILE;
+pub extern "kernel32" fn FindNextFileW(hFindFile: HFINDFILE, lpFindFileData: *WIN32_FIND_DATAW) callconv(.c) BOOL;
+pub extern "kernel32" fn FindClose(hFindFile: HFINDFILE) callconv(.c) BOOL;
 
 pub const FILE_ATTRIBUTE_READONLY = 0x00000001;
 pub const INVALID_FILE_ATTRIBUTES: DWORD = 0xFFFFFFFF;
@@ -694,9 +710,9 @@ pub extern "user32" fn LoadImageA(
     cy: c_int,
     fuLoad: UINT,
 ) callconv(.c) ?HANDLE;
-pub extern "shell32" fn Shell_NotifyIconA(
+pub extern "shell32" fn Shell_NotifyIconW(
     dwMessage: DWORD,
-    lpData: *NOTIFYICONDATAA,
+    lpData: *NOTIFYICONDATAW,
 ) callconv(.c) BOOL;
 pub extern "shell32" fn ShellExecuteA(
     hwnd: ?HWND,
@@ -721,6 +737,11 @@ pub const NIM_DELETE = 0x00000002;
 pub const NIF_MESSAGE = 0x00000001;
 pub const NIF_ICON = 0x00000002;
 pub const NIF_TIP = 0x00000004;
+pub const NIF_INFO = 0x00000010;
+pub const NIIF_USER = 0x00000004;
+pub const NIIF_LARGE_ICON = 0x00000020;
+/// In a tray message's lParam: the icon's notification was clicked.
+pub const NIN_BALLOONUSERCLICK = WM_USER + 5;
 
 pub const TPM_RIGHTBUTTON = 0x0002;
 pub const TPM_BOTTOMALIGN = 0x0020;
@@ -734,8 +755,10 @@ pub const APP_ICON_ID = 101;
 
 pub const IDI_APPLICATION: LPCSTR = @ptrFromInt(32512);
 pub const IMAGE_ICON = 1;
+pub const LR_DEFAULTSIZE = 0x0040;
+pub const LR_SHARED = 0x8000;
 
-// Only the modifiers isCtrlPressed and its siblings read; virtual_keys.zig holds every key code and aliases these.
+// Only the modifiers isCtrlPressed and its siblings read; virtual_keys.zig has every key code.
 pub const VK_SHIFT = 0x10;
 pub const VK_CONTROL = 0x11;
 /// Alt.
@@ -795,8 +818,18 @@ pub extern "kernel32" fn SetProcessInformation(hProcess: HANDLE, ProcessInformat
 
 pub extern "kernel32" fn GetModuleFileNameExA(hProcess: HANDLE, hModule: ?HMODULE, lpFilename: LPSTR, nSize: DWORD) callconv(.c) DWORD;
 pub extern "kernel32" fn GetModuleFileNameA(hModule: ?HMODULE, lpFilename: LPSTR, nSize: DWORD) callconv(.c) DWORD;
+extern "kernel32" fn GetModuleFileNameW(hModule: ?HMODULE, lpFilename: [*]u16, nSize: DWORD) callconv(.c) DWORD;
 /// Unlike std.Io.Dir.rename, renames a running exe.
 pub extern "kernel32" fn MoveFileExA(lpExistingFileName: LPCSTR, lpNewFileName: LPCSTR, dwFlags: DWORD) callconv(.c) BOOL;
+
+/// HeapSetInformation's class for giving back what heaps cache.
+pub const HeapOptimizeResources: c_int = 3;
+pub const HEAP_OPTIMIZE_RESOURCES_CURRENT_VERSION: DWORD = 1;
+pub const HEAP_OPTIMIZE_RESOURCES_INFORMATION = extern struct {
+    Version: DWORD = HEAP_OPTIMIZE_RESOURCES_CURRENT_VERSION,
+    Flags: DWORD = 0,
+};
+pub extern "kernel32" fn HeapSetInformation(HeapHandle: ?HANDLE, HeapInformationClass: c_int, HeapInformation: ?*const anyopaque, HeapInformationLength: usize) callconv(.c) BOOL;
 
 pub const ALL_PROCESSOR_GROUPS: WORD = 0xFFFF;
 pub extern "kernel32" fn GetActiveProcessorCount(GroupNumber: WORD) callconv(.c) DWORD;
@@ -821,6 +854,7 @@ pub const PDH_HQUERY = *opaque {};
 pub const PDH_HCOUNTER = *opaque {};
 pub const PDH_STATUS = LONG;
 pub const PDH_MORE_DATA: PDH_STATUS = @bitCast(@as(u32, 0x800007D2));
+pub const PDH_NO_DATA: PDH_STATUS = @bitCast(@as(u32, 0x800007D5));
 pub const PDH_FMT_LARGE: DWORD = 0x00000400;
 
 pub const PDH_FMT_COUNTERVALUE = extern struct {
@@ -922,10 +956,10 @@ pub const ICMP_ECHO_REPLY = extern struct {
 };
 
 pub extern "iphlpapi" fn GetExtendedTcpTable(pTcpTable: ?*anyopaque, pdwSize: *DWORD, bOrder: BOOL, ulAf: ULONG, TableClass: c_int, Reserved: ULONG) callconv(.c) DWORD;
-pub extern "iphlpapi" fn IcmpCreateFile() callconv(.c) HANDLE;
-pub extern "iphlpapi" fn IcmpCloseHandle(IcmpHandle: HANDLE) callconv(.c) BOOL;
+pub extern "iphlpapi" fn IcmpCreateFile() callconv(.c) HICMP;
+pub extern "iphlpapi" fn IcmpCloseHandle(IcmpHandle: HICMP) callconv(.c) BOOL;
 pub extern "iphlpapi" fn IcmpSendEcho2(
-    IcmpHandle: HANDLE,
+    IcmpHandle: HICMP,
     Event: ?HANDLE,
     ApcRoutine: ?*anyopaque,
     ApcContext: ?*anyopaque,
@@ -968,18 +1002,18 @@ pub const URL_COMPONENTS = extern struct {
     dwExtraInfoLength: DWORD = 0,
 };
 
-pub extern "winhttp" fn WinHttpOpen(agent: ?[*:0]const u16, access_type: DWORD, proxy: ?[*:0]const u16, proxy_bypass: ?[*:0]const u16, flags: DWORD) callconv(.c) ?HINTERNET;
-pub extern "winhttp" fn WinHttpSetTimeouts(handle: HINTERNET, resolve_ms: c_int, connect_ms: c_int, send_ms: c_int, receive_ms: c_int) callconv(.c) BOOL;
-pub extern "winhttp" fn WinHttpCrackUrl(url: [*]const u16, url_length: DWORD, flags: DWORD, components: *URL_COMPONENTS) callconv(.c) BOOL;
-pub extern "winhttp" fn WinHttpConnect(session: HINTERNET, server_name: [*:0]const u16, server_port: u16, reserved: DWORD) callconv(.c) ?HINTERNET;
-pub extern "winhttp" fn WinHttpOpenRequest(connection: HINTERNET, verb: [*:0]const u16, object_name: [*:0]const u16, version: ?[*:0]const u16, referrer: ?[*:0]const u16, accept_types: ?*const ?[*:0]const u16, flags: DWORD) callconv(.c) ?HINTERNET;
-pub extern "winhttp" fn WinHttpSendRequest(request: HINTERNET, headers: ?[*]const u16, headers_length: DWORD, optional: ?*const anyopaque, optional_length: DWORD, total_length: DWORD, context: usize) callconv(.c) BOOL;
-pub extern "winhttp" fn WinHttpReceiveResponse(request: HINTERNET, reserved: ?*anyopaque) callconv(.c) BOOL;
-pub extern "winhttp" fn WinHttpQueryHeaders(request: HINTERNET, info_level: DWORD, name: ?[*:0]const u16, buffer: ?*anyopaque, buffer_length: *DWORD, index: ?*DWORD) callconv(.c) BOOL;
-pub extern "winhttp" fn WinHttpSetOption(handle: HINTERNET, option: DWORD, buffer: ?*const anyopaque, buffer_length: DWORD) callconv(.c) BOOL;
-pub extern "winhttp" fn WinHttpQueryOption(handle: HINTERNET, option: DWORD, buffer: ?*anyopaque, buffer_length: *DWORD) callconv(.c) BOOL;
-pub extern "winhttp" fn WinHttpReadData(request: HINTERNET, buffer: [*]u8, bytes_to_read: DWORD, bytes_read: *DWORD) callconv(.c) BOOL;
-pub extern "winhttp" fn WinHttpCloseHandle(handle: HINTERNET) callconv(.c) BOOL;
+pub extern "winhttp" fn WinHttpOpen(pszAgentW: ?[*:0]const u16, dwAccessType: DWORD, pszProxyW: ?[*:0]const u16, pszProxyBypassW: ?[*:0]const u16, dwFlags: DWORD) callconv(.c) ?HINTERNET;
+pub extern "winhttp" fn WinHttpSetTimeouts(hInternet: HINTERNET, nResolveTimeout: c_int, nConnectTimeout: c_int, nSendTimeout: c_int, nReceiveTimeout: c_int) callconv(.c) BOOL;
+pub extern "winhttp" fn WinHttpCrackUrl(pwszUrl: [*]const u16, dwUrlLength: DWORD, dwFlags: DWORD, lpUrlComponents: *URL_COMPONENTS) callconv(.c) BOOL;
+pub extern "winhttp" fn WinHttpConnect(hSession: HINTERNET, pswzServerName: [*:0]const u16, nServerPort: u16, dwReserved: DWORD) callconv(.c) ?HINTERNET;
+pub extern "winhttp" fn WinHttpOpenRequest(hConnect: HINTERNET, pwszVerb: [*:0]const u16, pwszObjectName: [*:0]const u16, pwszVersion: ?[*:0]const u16, pwszReferrer: ?[*:0]const u16, ppwszAcceptTypes: ?*const ?[*:0]const u16, dwFlags: DWORD) callconv(.c) ?HINTERNET;
+pub extern "winhttp" fn WinHttpSendRequest(hRequest: HINTERNET, lpszHeaders: ?[*]const u16, dwHeadersLength: DWORD, lpOptional: ?*const anyopaque, dwOptionalLength: DWORD, dwTotalLength: DWORD, dwContext: usize) callconv(.c) BOOL;
+pub extern "winhttp" fn WinHttpReceiveResponse(hRequest: HINTERNET, lpReserved: ?*anyopaque) callconv(.c) BOOL;
+pub extern "winhttp" fn WinHttpQueryHeaders(hRequest: HINTERNET, dwInfoLevel: DWORD, pwszName: ?[*:0]const u16, lpBuffer: ?*anyopaque, lpdwBufferLength: *DWORD, lpdwIndex: ?*DWORD) callconv(.c) BOOL;
+pub extern "winhttp" fn WinHttpSetOption(hInternet: HINTERNET, dwOption: DWORD, lpBuffer: ?*const anyopaque, dwBufferLength: DWORD) callconv(.c) BOOL;
+pub extern "winhttp" fn WinHttpQueryOption(hInternet: HINTERNET, dwOption: DWORD, lpBuffer: ?*anyopaque, lpdwBufferLength: *DWORD) callconv(.c) BOOL;
+pub extern "winhttp" fn WinHttpReadData(hRequest: HINTERNET, lpBuffer: [*]u8, dwNumberOfBytesToRead: DWORD, lpdwNumberOfBytesRead: *DWORD) callconv(.c) BOOL;
+pub extern "winhttp" fn WinHttpCloseHandle(hInternet: HINTERNET) callconv(.c) BOOL;
 
 pub const FILETIME = extern struct {
     dwLowDateTime: DWORD,
@@ -1027,6 +1061,13 @@ pub const SRCCOPY: DWORD = 0x00CC0020;
 pub extern "gdi32" fn BitBlt(hdc: HDC, x: c_int, y: c_int, cx: c_int, cy: c_int, hdcSrc: HDC, x1: c_int, y1: c_int, rop: DWORD) callconv(.c) BOOL;
 pub const GDI_ERROR: DWORD = 0xFFFF_FFFF;
 pub extern "gdi32" fn GetFontData(hdc: HDC, dwTable: DWORD, dwOffset: DWORD, pvBuffer: ?*anyopaque, cjBuffer: DWORD) callconv(.c) DWORD;
+pub const FW_NORMAL = 400;
+pub const FW_BOLD = 700;
+pub const DEFAULT_CHARSET = 1;
+pub const OUT_DEFAULT_PRECIS = 0;
+pub const CLIP_DEFAULT_PRECIS = 0;
+pub const DEFAULT_QUALITY = 0;
+pub const DEFAULT_PITCH = 0;
 pub extern "gdi32" fn CreateFontA(
     cHeight: c_int,
     cWidth: c_int,
@@ -1043,8 +1084,15 @@ pub extern "gdi32" fn CreateFontA(
     iPitchAndFamily: DWORD,
     pszFaceName: ?LPCSTR,
 ) callconv(.c) ?HFONT;
-pub extern "gdi32" fn SelectObject(hdc: HDC, h: HANDLE) callconv(.c) ?HANDLE;
-pub extern "gdi32" fn DeleteObject(ho: HANDLE) callconv(.c) BOOL;
+pub extern "gdi32" fn SelectObject(hdc: HDC, h: HGDIOBJ) callconv(.c) ?HGDIOBJ;
+pub extern "gdi32" fn DeleteObject(ho: HGDIOBJ) callconv(.c) BOOL;
+/// A bitmap, brush or font as SelectObject and DeleteObject take it.
+pub fn gdiObject(handle: anytype) HGDIOBJ {
+    return switch (@TypeOf(handle)) {
+        HBITMAP, HBRUSH, HFONT => @ptrCast(handle),
+        else => @compileError(@typeName(@TypeOf(handle)) ++ " isn't a GDI object"),
+    };
+}
 pub extern "gdi32" fn CreateCompatibleDC(hdc: ?HDC) callconv(.c) ?HDC;
 pub extern "gdi32" fn CreateDIBSection(
     hdc: ?HDC,
@@ -1056,7 +1104,7 @@ pub extern "gdi32" fn CreateDIBSection(
 ) callconv(.c) ?HBITMAP;
 pub extern "gdi32" fn DeleteDC(hdc: HDC) callconv(.c) BOOL;
 pub extern "gdi32" fn CreateSolidBrush(color: DWORD) callconv(.c) ?HBRUSH;
-pub extern "gdi32" fn GetStockObject(i: c_int) callconv(.c) ?HANDLE;
+pub extern "gdi32" fn GetStockObject(i: c_int) callconv(.c) ?HGDIOBJ;
 /// Returns the previous colour, not success.
 pub extern "gdi32" fn SetDCBrushColor(hdc: HDC, color: DWORD) callconv(.c) DWORD;
 pub extern "user32" fn FillRect(hDC: HDC, lprc: *const RECT, hbr: HBRUSH) callconv(.c) c_int;
@@ -1097,19 +1145,6 @@ pub const DWMWA_USE_IMMERSIVE_DARK_MODE: DWORD = 20;
 /// Windows 11 only; earlier versions reject it.
 pub const DWMWA_BORDER_COLOR: DWORD = 34;
 
-pub const FW_NORMAL = 400;
-pub const FW_BOLD = 700;
-pub const DEFAULT_CHARSET = 1;
-pub const OUT_DEFAULT_PRECIS = 0;
-pub const CLIP_DEFAULT_PRECIS = 0;
-pub const DEFAULT_QUALITY = 0;
-pub const DEFAULT_PITCH = 0;
-
-pub const LWA_ALPHA = 0x00000002;
-pub const ULW_ALPHA = 0x00000002;
-pub const AC_SRC_OVER = 0x00;
-pub const AC_SRC_ALPHA = 0x01;
-
 pub const HWINEVENTHOOK = *opaque {};
 pub const WINEVENTPROC = *const fn (
     hWinEventHook: HWINEVENTHOOK,
@@ -1131,15 +1166,6 @@ pub const WINEVENT_OUTOFCONTEXT = 0x0000;
 
 pub const BI_RGB = 0;
 pub const DIB_RGB_COLORS = 0;
-
-pub const BLENDFUNCTION = extern struct {
-    BlendOp: BYTE,
-    BlendFlags: BYTE,
-    SourceConstantAlpha: BYTE,
-    AlphaFormat: BYTE,
-};
-
-pub const SIZE = geometry.Size;
 
 pub const BITMAPINFOHEADER = extern struct {
     biSize: DWORD,
@@ -1167,22 +1193,22 @@ pub const BITMAPINFO = extern struct {
     bmiColors: [1]RGBQUAD,
 };
 
-pub const NOTIFYICONDATAA = extern struct {
+pub const NOTIFYICONDATAW = extern struct {
     cbSize: DWORD,
     hWnd: HWND,
     uID: UINT,
     uFlags: UINT,
     uCallbackMessage: UINT,
     hIcon: HICON,
-    szTip: [128]u8,
+    szTip: [128]u16,
     dwState: DWORD,
     dwStateMask: DWORD,
-    szInfo: [256]u8,
+    szInfo: [256]u16,
     uTimeout: UINT,
-    szInfoTitle: [64]u8,
+    szInfoTitle: [64]u16,
     dwInfoFlags: DWORD,
     guidItem: [16]u8,
-    hBalloonIcon: HICON,
+    hBalloonIcon: ?HICON,
 };
 
 pub const HMONITOR = *opaque {};
@@ -1409,11 +1435,11 @@ pub extern "kernel32" fn GetStdHandle(nStdHandle: DWORD) callconv(.c) ?HANDLE;
 pub extern "kernel32" fn GetConsoleMode(hConsoleHandle: HANDLE, lpMode: *DWORD) callconv(.c) BOOL;
 pub extern "kernel32" fn SetConsoleMode(hConsoleHandle: HANDLE, dwMode: DWORD) callconv(.c) BOOL;
 
-pub fn windowTitle(hwnd: HWND, buffer: []u8) ![]const u8 {
-    if (buffer.len == 0) return error.BufferTooSmall;
+pub fn windowTitle(hwnd: HWND, buffer: []u8) ?[]const u8 {
+    if (buffer.len == 0) return null;
     const buffer_pointer: [*:0]u8 = @ptrCast(buffer.ptr);
     const title_length = GetWindowTextA(hwnd, buffer_pointer, @intCast(buffer.len));
-    if (title_length == 0) return error.MissingWindowTitle;
+    if (title_length == 0) return null;
     return buffer[0..@intCast(title_length)];
 }
 
@@ -1437,12 +1463,13 @@ pub fn className(hwnd: HWND, buffer: []u8) ?[]const u8 {
     return buffer[0..@intCast(class_length)];
 }
 
-/// Borrows executable_path_buffer; null if the process can't be opened or queried.
-pub fn queryProcessExecutablePath(process_id: DWORD, executable_path_buffer: *[MAX_PATH:0]u8) ?[]const u8 {
+/// Borrows executable_path_buffer; null if the process can't be opened or queried, or its path doesn't fit.
+pub fn processExecutablePath(process_id: DWORD, executable_path_buffer: *[MAX_PATH:0]u8) ?[]const u8 {
     const handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, process_id) orelse return null;
     defer _ = CloseHandle(handle);
     const path_length = GetModuleFileNameExA(handle, null, executable_path_buffer, executable_path_buffer.len);
-    if (path_length == 0) return null;
+    // A path cut short fills the buffer.
+    if (path_length == 0 or path_length == executable_path_buffer.len) return null;
     return executable_path_buffer[0..@intCast(path_length)];
 }
 
@@ -1484,7 +1511,7 @@ pub fn isExplorerOwned(hwnd: HWND) bool {
     if (process_id == 0) return false;
 
     var executable_path_buffer: [MAX_PATH:0]u8 = undefined;
-    const executable_path = queryProcessExecutablePath(process_id, &executable_path_buffer) orelse return false;
+    const executable_path = processExecutablePath(process_id, &executable_path_buffer) orelse return false;
     const suffix = "\\explorer.exe";
     if (executable_path.len < suffix.len) return false;
     return std.ascii.eqlIgnoreCase(executable_path[executable_path.len - suffix.len ..], suffix);
@@ -1496,6 +1523,16 @@ pub fn selfExecutablePath(buffer: []u8) ![]const u8 {
     if (length == 0) return error.GetModuleFileNameFailed;
     if (length == buffer.len) return error.NameTooLong;
     return buffer[0..@intCast(length)];
+}
+
+/// Borrows buffer.
+pub fn selfExecutablePathW(buffer: [:0]u16) ![:0]const u16 {
+    const size = buffer.len + 1;
+    const length = GetModuleFileNameW(null, buffer.ptr, @intCast(size));
+    if (length == 0) return error.GetModuleFileNameFailed;
+    // Windows cuts a longer path short to fit.
+    if (length == size) return error.NameTooLong;
+    return buffer[0..length :0];
 }
 
 /// Borrows buffer.
@@ -1526,16 +1563,25 @@ pub fn shellOpenUrl(url: []const u8) bool {
 pub extern "user32" fn OpenClipboard(hWndNewOwner: ?HWND) callconv(.c) BOOL;
 pub extern "user32" fn CloseClipboard() callconv(.c) BOOL;
 pub extern "user32" fn EmptyClipboard() callconv(.c) BOOL;
-pub extern "user32" fn GetClipboardData(uFormat: UINT) callconv(.c) ?HANDLE;
-pub extern "user32" fn SetClipboardData(uFormat: UINT, hMem: HANDLE) callconv(.c) ?HANDLE;
-pub extern "kernel32" fn GlobalAlloc(uFlags: UINT, dwBytes: usize) callconv(.c) ?HANDLE;
-pub extern "kernel32" fn GlobalFree(hMem: HANDLE) callconv(.c) ?HANDLE;
-pub extern "kernel32" fn GlobalLock(hMem: HANDLE) callconv(.c) ?*anyopaque;
-pub extern "kernel32" fn GlobalUnlock(hMem: HANDLE) callconv(.c) BOOL;
+pub extern "user32" fn GetClipboardData(uFormat: UINT) callconv(.c) ?HGLOBAL;
+pub extern "user32" fn SetClipboardData(uFormat: UINT, hMem: HGLOBAL) callconv(.c) ?HGLOBAL;
+pub extern "kernel32" fn GlobalAlloc(uFlags: UINT, dwBytes: usize) callconv(.c) ?HGLOBAL;
+pub extern "kernel32" fn GlobalFree(hMem: HGLOBAL) callconv(.c) ?HGLOBAL;
+pub extern "kernel32" fn GlobalLock(hMem: HGLOBAL) callconv(.c) ?*anyopaque;
+pub extern "kernel32" fn GlobalUnlock(hMem: HGLOBAL) callconv(.c) BOOL;
 
 /// UTF-16, since CF_TEXT is in the system code page and garbles anything past ASCII.
 pub const CF_UNICODETEXT: UINT = 13;
 pub const GMEM_MOVEABLE: UINT = 0x0002;
+
+/// Copies UTF-8 `text` into `buffer`, null-terminated; false, leaving `buffer` as it was, if `text` is invalid or too long.
+pub fn copyWideText(buffer: []u16, text: []const u8) bool {
+    const unit_count = std.unicode.calcUtf16LeLen(text) catch return false;
+    if (unit_count >= buffer.len) return false;
+    _ = std.unicode.utf8ToUtf16Le(buffer, text) catch return false;
+    buffer[unit_count] = 0;
+    return true;
+}
 
 /// The longest menu item text appendMenuText takes, in UTF-16 units.
 pub const MENU_TEXT_MAX_UNITS = 256;
@@ -1585,8 +1631,6 @@ pub const IID_IFileOpenDialog: GUID = .{
 pub const FOS_PICKFOLDERS: u32 = 0x00000020;
 pub const SIGDN_FILESYSPATH: u32 = 0x80058000;
 
-/// CoInitializeEx's "already initialized on this thread", which is fine.
-pub const S_FALSE: HRESULT = 0x1;
 pub const COINIT_MULTITHREADED: u32 = 0x0;
 pub const COINIT_APARTMENTTHREADED: u32 = 0x2;
 pub const COINIT_DISABLE_OLE1DDE: u32 = 0x4;
@@ -1653,6 +1697,7 @@ pub const IFileOpenDialog = extern struct {
         return self.vtable.Show(self, hwnd);
     }
 
+    /// The caller releases it.
     pub fn chosenItem(self: *IFileOpenDialog) ?*IShellItem {
         var result: ?*IShellItem = null;
         const hr = self.vtable.GetResult(self, &result);
@@ -1692,6 +1737,7 @@ pub const IShellItem = extern struct {
         _ = self.vtable.Release(self);
     }
 
+    /// The caller frees it with CoTaskMemFree.
     pub fn displayName(self: *IShellItem, sigdn_name: u32) ?[*:0]u16 {
         var name: [*:0]u16 = undefined;
         const hr = self.vtable.GetDisplayName(self, sigdn_name, &name);
@@ -1709,6 +1755,8 @@ pub const IID_IShellItem: GUID = .{
 
 pub extern "shell32" fn SHCreateItemFromParsingName(pszPath: [*:0]const u16, pbc: ?*anyopaque, riid: *const GUID, ppv: *?*IShellItem) callconv(.c) HRESULT;
 
+/// What IFileOpenDialog.show returns when the user closes it without picking.
+pub const HRESULT_CANCELLED: HRESULT = @bitCast(@as(u32, 0x800704C7));
 /// CoInitializeEx's "already initialized as multithreaded", which still lets this thread use COM.
 const RPC_E_CHANGED_MODE: HRESULT = @bitCast(@as(u32, 0x80010106));
 
@@ -1770,6 +1818,240 @@ pub const TaskbarList = struct {
     pub fn markFullscreen(self: *const TaskbarList, hwnd: HWND, is_fullscreen: bool) !void {
         if (self.list.vtable.MarkFullscreenWindow(self.list, hwnd, if (is_fullscreen) TRUE else FALSE) < 0) return error.MarkFullscreenFailed;
     }
+};
+
+pub const CLSID_DestinationList: GUID = .{
+    .Data1 = 0x77F10CF0,
+    .Data2 = 0x3DB5,
+    .Data3 = 0x4966,
+    .Data4 = .{ 0xB5, 0x20, 0xB7, 0xC5, 0x4F, 0xD3, 0x5E, 0xD6 },
+};
+
+pub const IID_ICustomDestinationList: GUID = .{
+    .Data1 = 0x6332DEBF,
+    .Data2 = 0x87B5,
+    .Data3 = 0x4670,
+    .Data4 = .{ 0x90, 0xC0, 0x5E, 0x57, 0xB4, 0x08, 0xA4, 0x9E },
+};
+
+/// The app's entries in its taskbar button's menu; slots nothing here calls are untyped.
+pub const ICustomDestinationList = extern struct {
+    vtable: *const ICustomDestinationListVtbl,
+
+    const ICustomDestinationListVtbl = extern struct {
+        QueryInterface: *const anyopaque,
+        AddRef: *const anyopaque,
+        Release: *const fn (*ICustomDestinationList) callconv(.c) u32,
+        SetAppID: *const anyopaque,
+        BeginList: *const fn (*ICustomDestinationList, *UINT, *const GUID, *?*IObjectCollection) callconv(.c) HRESULT,
+        AppendCategory: *const anyopaque,
+        AppendKnownCategory: *const anyopaque,
+        AddUserTasks: *const fn (*ICustomDestinationList, *IObjectCollection) callconv(.c) HRESULT,
+        CommitList: *const fn (*ICustomDestinationList) callconv(.c) HRESULT,
+        GetRemovedDestinations: *const anyopaque,
+        DeleteList: *const anyopaque,
+        AbortList: *const anyopaque,
+    };
+
+    pub fn release(self: *ICustomDestinationList) void {
+        _ = self.vtable.Release(self);
+    }
+
+    /// Starts an empty list, which nothing shows until commit.
+    pub fn begin(self: *ICustomDestinationList) HRESULT {
+        var slot_count: UINT = 0;
+        var removed: ?*IObjectCollection = null;
+        const hr = self.vtable.BeginList(self, &slot_count, &IID_IObjectArray, &removed);
+        // Holds what the user removed from an app's own categories, and this app has none.
+        if (removed) |items| items.release();
+        return hr;
+    }
+
+    pub fn addTasks(self: *ICustomDestinationList, tasks: *IObjectCollection) HRESULT {
+        return self.vtable.AddUserTasks(self, tasks);
+    }
+
+    pub fn commit(self: *ICustomDestinationList) HRESULT {
+        return self.vtable.CommitList(self);
+    }
+};
+
+pub const CLSID_EnumerableObjectCollection: GUID = .{
+    .Data1 = 0x2D3468C1,
+    .Data2 = 0x36A7,
+    .Data3 = 0x43B6,
+    .Data4 = .{ 0xAC, 0x24, 0xD3, 0xF0, 0x2F, 0xD9, 0x60, 0x7A },
+};
+
+const IID_IObjectArray: GUID = .{
+    .Data1 = 0x92CA9DCD,
+    .Data2 = 0x5622,
+    .Data3 = 0x4BBA,
+    .Data4 = .{ 0xA8, 0x05, 0x5E, 0x9F, 0x54, 0x1B, 0xD8, 0xC9 },
+};
+
+pub const IID_IObjectCollection: GUID = .{
+    .Data1 = 0x5632B1A4,
+    .Data2 = 0xE38A,
+    .Data3 = 0x400A,
+    .Data4 = .{ 0x92, 0x8A, 0xD4, 0xCD, 0x63, 0x23, 0x02, 0x95 },
+};
+
+/// Extends IObjectArray, so it also stands in for one that's only released or passed on.
+pub const IObjectCollection = extern struct {
+    vtable: *const IObjectCollectionVtbl,
+
+    const IObjectCollectionVtbl = extern struct {
+        QueryInterface: *const anyopaque,
+        AddRef: *const anyopaque,
+        Release: *const fn (*IObjectCollection) callconv(.c) u32,
+        GetCount: *const anyopaque,
+        GetAt: *const anyopaque,
+        AddObject: *const fn (*IObjectCollection, *IShellLinkW) callconv(.c) HRESULT,
+        AddFromArray: *const anyopaque,
+        RemoveObjectAt: *const anyopaque,
+        Clear: *const anyopaque,
+    };
+
+    pub fn release(self: *IObjectCollection) void {
+        _ = self.vtable.Release(self);
+    }
+
+    /// The collection keeps its own reference to `link`.
+    pub fn add(self: *IObjectCollection, link: *IShellLinkW) HRESULT {
+        return self.vtable.AddObject(self, link);
+    }
+};
+
+pub const CLSID_ShellLink: GUID = .{
+    .Data1 = 0x00021401,
+    .Data2 = 0x0000,
+    .Data3 = 0x0000,
+    .Data4 = .{ 0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46 },
+};
+
+pub const IID_IShellLinkW: GUID = .{
+    .Data1 = 0x000214F9,
+    .Data2 = 0x0000,
+    .Data3 = 0x0000,
+    .Data4 = .{ 0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46 },
+};
+
+/// A shortcut to a program; it copies every string it's given.
+pub const IShellLinkW = extern struct {
+    vtable: *const IShellLinkWVtbl,
+
+    const IShellLinkWVtbl = extern struct {
+        QueryInterface: *const fn (*IShellLinkW, *const GUID, *?*IPropertyStore) callconv(.c) HRESULT,
+        AddRef: *const anyopaque,
+        Release: *const fn (*IShellLinkW) callconv(.c) u32,
+        GetPath: *const anyopaque,
+        GetIDList: *const anyopaque,
+        SetIDList: *const anyopaque,
+        GetDescription: *const anyopaque,
+        SetDescription: *const anyopaque,
+        GetWorkingDirectory: *const anyopaque,
+        SetWorkingDirectory: *const anyopaque,
+        GetArguments: *const anyopaque,
+        SetArguments: *const fn (*IShellLinkW, [*:0]const u16) callconv(.c) HRESULT,
+        GetHotkey: *const anyopaque,
+        SetHotkey: *const anyopaque,
+        GetShowCmd: *const anyopaque,
+        SetShowCmd: *const anyopaque,
+        GetIconLocation: *const anyopaque,
+        SetIconLocation: *const fn (*IShellLinkW, [*:0]const u16, c_int) callconv(.c) HRESULT,
+        SetRelativePath: *const anyopaque,
+        Resolve: *const anyopaque,
+        SetPath: *const fn (*IShellLinkW, [*:0]const u16) callconv(.c) HRESULT,
+    };
+
+    pub fn release(self: *IShellLinkW) void {
+        _ = self.vtable.Release(self);
+    }
+
+    pub fn setPath(self: *IShellLinkW, path: [*:0]const u16) HRESULT {
+        return self.vtable.SetPath(self, path);
+    }
+
+    pub fn setArguments(self: *IShellLinkW, arguments: [*:0]const u16) HRESULT {
+        return self.vtable.SetArguments(self, arguments);
+    }
+
+    /// `icon_index`: which of the icons in the file at `path`.
+    pub fn setIcon(self: *IShellLinkW, path: [*:0]const u16, icon_index: c_int) HRESULT {
+        return self.vtable.SetIconLocation(self, path, icon_index);
+    }
+
+    /// The caller releases it.
+    pub fn properties(self: *IShellLinkW) ?*IPropertyStore {
+        var store: ?*IPropertyStore = null;
+        if (self.vtable.QueryInterface(self, &IID_IPropertyStore, &store) < 0) return null;
+        return store;
+    }
+};
+
+const IID_IPropertyStore: GUID = .{
+    .Data1 = 0x886D8EEB,
+    .Data2 = 0x8CF2,
+    .Data3 = 0x4446,
+    .Data4 = .{ 0x8D, 0x02, 0xCD, 0xBA, 0x1D, 0xBD, 0xCF, 0x99 },
+};
+
+pub const IPropertyStore = extern struct {
+    vtable: *const IPropertyStoreVtbl,
+
+    const IPropertyStoreVtbl = extern struct {
+        QueryInterface: *const anyopaque,
+        AddRef: *const anyopaque,
+        Release: *const fn (*IPropertyStore) callconv(.c) u32,
+        GetCount: *const anyopaque,
+        GetAt: *const anyopaque,
+        GetValue: *const anyopaque,
+        SetValue: *const fn (*IPropertyStore, *const PROPERTYKEY, *const PROPVARIANT) callconv(.c) HRESULT,
+        Commit: *const fn (*IPropertyStore) callconv(.c) HRESULT,
+    };
+
+    pub fn release(self: *IPropertyStore) void {
+        _ = self.vtable.Release(self);
+    }
+
+    /// Copies `text`.
+    pub fn setString(self: *IPropertyStore, key: *const PROPERTYKEY, text: [*:0]const u16) HRESULT {
+        const value: PROPVARIANT = .{ .vt = VT_LPWSTR, .pwszVal = text };
+        return self.vtable.SetValue(self, key, &value);
+    }
+
+    pub fn commit(self: *IPropertyStore) HRESULT {
+        return self.vtable.Commit(self);
+    }
+};
+
+pub const PROPERTYKEY = extern struct {
+    fmtid: GUID,
+    pid: DWORD,
+};
+
+/// What a taskbar menu calls a shortcut.
+pub const PKEY_Title: PROPERTYKEY = .{
+    .fmtid = .{
+        .Data1 = 0xF29F85E0,
+        .Data2 = 0x4FF9,
+        .Data3 = 0x1068,
+        .Data4 = .{ 0xAB, 0x91, 0x08, 0x00, 0x2B, 0x27, 0xB3, 0xD9 },
+    },
+    .pid = 2,
+};
+
+const VT_LPWSTR: u16 = 31;
+
+/// Only the union's string member, padded to the union's full size.
+const PROPVARIANT = extern struct {
+    vt: u16,
+    wReserved1: u16 = 0,
+    wReserved2: u16 = 0,
+    wReserved3: u16 = 0,
+    pwszVal: [*:0]const u16,
+    padding: usize = 0,
 };
 
 extern "shell32" fn SHGetKnownFolderPath(
@@ -1854,11 +2136,11 @@ pub fn lparamY(lParam: LPARAM) i32 {
 }
 
 /// `pointer` is any pointer.
-pub fn ptrToLparam(pointer: anytype) LPARAM {
+pub fn pointerToLparam(pointer: anytype) LPARAM {
     return @as(LPARAM, @bitCast(@intFromPtr(pointer)));
 }
 
-pub fn lparamToPtr(comptime T: type, lParam: LPARAM) *T {
+pub fn lparamToPointer(comptime T: type, lParam: LPARAM) *T {
     return @ptrFromInt(@as(usize, @bitCast(lParam)));
 }
 
@@ -1884,6 +2166,11 @@ pub fn isShiftPressed() bool {
 // No one VK code covers both Win keys.
 pub fn isWinPressed() bool {
     return isKeyDown(VK_LWIN) or isKeyDown(VK_RWIN);
+}
+
+/// The WM_NCHITTEST result a non-client mouse message's wParam carries.
+pub fn hitTestResult(wParam: WPARAM) LRESULT {
+    return @bitCast(wParam);
 }
 
 pub fn xButton(mouse_data: DWORD) WORD {

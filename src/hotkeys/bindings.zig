@@ -2,7 +2,7 @@
 const std = @import("std");
 const url = @import("../protocol/url.zig");
 
-// Bands 1000 IDs apart; a group cycle combo takes two.
+// Each kind of hotkey has a band of 1000 IDs; a cycle chain takes two IDs, one for each direction.
 pub const HOTKEY_ID_CYCLE_GROUP_BASE: c_int = 0;
 
 /// IDs in the group cycle band, before it runs into the global band.
@@ -160,6 +160,14 @@ pub fn globalId(action: ActionTag) c_int {
 
 pub fn actionFor(comptime action: ActionTag) HotkeyAction {
     return @unionInit(HotkeyAction, @tagName(action), {});
+}
+
+/// The setting that binds a global action; a compile error for any other.
+pub fn fieldFor(comptime action: ActionTag) []const u8 {
+    for (GLOBAL_BINDINGS) |binding| {
+        if (binding.action == action) return binding.field;
+    }
+    @compileError(@tagName(action) ++ " has no global binding");
 }
 
 /// Every GlobalAction maps to exactly one binding; checked at compile time below.
